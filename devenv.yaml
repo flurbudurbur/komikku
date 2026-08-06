@@ -1,0 +1,8 @@
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
+
+# The Android SDK/cmdline-tools packages are distributed under Google's
+# unfree Android SDK license, which the `android.enable` integration in
+# devenv.nix already accepts on your behalf (licenseAccepted = true).
+allow_unfree: true

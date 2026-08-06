@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -67,9 +68,13 @@ import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
+import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
+import eu.kanade.tachiyomi.data.sync.service.ShioriSyncService
+import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -564,6 +569,7 @@ object SettingsDataScreen : SearchableSettings {
                             SyncManager.SyncService.GOOGLE_DRIVE.value to stringResource(SYMR.strings.google_drive),
                             // KMK -->
                             SyncManager.SyncService.WEB_DAV.value to stringResource(KMR.strings.web_dav),
+                            SyncManager.SyncService.SHIORI.value to stringResource(KMR.strings.shiori),
                             // KMK <--
                         ),
                         title = stringResource(SYMR.strings.pref_sync_service),
@@ -608,6 +614,7 @@ object SettingsDataScreen : SearchableSettings {
             SyncManager.SyncService.GOOGLE_DRIVE -> getGoogleDrivePreferences()
             // KMK -->
             SyncManager.SyncService.WEB_DAV -> getWebDavPreferences(syncPreferences)
+            SyncManager.SyncService.SHIORI -> getShioriPreferences(syncPreferences)
             // KMK <--
         }
 
@@ -844,6 +851,144 @@ object SettingsDataScreen : SearchableSettings {
                     true
                 },
             ),
+        )
+    }
+    // KMK <--
+
+    // KMK -->
+    @Composable
+    private fun getShioriPreferences(syncPreferences: SyncPreferences): List<Preference> {
+        val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+
+        return listOf(
+            Preference.PreferenceItem.EditTextPreference(
+                preference = syncPreferences.shioriHost(),
+                title = stringResource(KMR.strings.pref_shiori_host),
+                subtitle = stringResource(KMR.strings.pref_shiori_host_summ),
+                onValueChanged = { newValue ->
+                    scope.launch {
+                        syncPreferences.shioriHost().set(newValue.trim().trimEnd { it == '/' })
+                    }
+                    true
+                },
+            ),
+            Preference.PreferenceItem.EditTextPreference(
+                preference = syncPreferences.shioriRootKey(),
+                title = stringResource(KMR.strings.pref_shiori_root_key),
+                subtitle = stringResource(KMR.strings.pref_shiori_root_key_summ),
+                onValueChanged = { newValue ->
+                    if (newValue.isBlank()) {
+                        scope.launch { syncPreferences.shioriRootKey().set("") }
+                        true
+                    } else {
+                        val parsed = RootKey.parse(newValue)
+                        parsed.fold(
+                            onSuccess = { key ->
+                                scope.launch { syncPreferences.shioriRootKey().set(key.canonicalString()) }
+                                true
+                            },
+                            onFailure = {
+                                context.toast(KMR.strings.pref_shiori_invalid_key)
+                                false
+                            },
+                        )
+                    }
+                },
+            ),
+            run {
+                var generatedKey by remember { mutableStateOf<String?>(null) }
+                generatedKey?.let { key ->
+                    ShioriKeyDialog(
+                        rootKey = key,
+                        onDismissRequest = { generatedKey = null },
+                    )
+                }
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_shiori_generate_key),
+                    onClick = {
+                        val newKey = RootKey.generate()
+                        scope.launch { syncPreferences.shioriRootKey().set(newKey.canonicalString()) }
+                        generatedKey = newKey.canonicalString()
+                    },
+                )
+            },
+            run {
+                var confirmOpen by remember { mutableStateOf(false) }
+                if (confirmOpen) {
+                    DeleteShioriAccountDialog(
+                        onConfirm = {
+                            confirmOpen = false
+                            scope.launch {
+                                val service = ShioriSyncService(
+                                    context = context,
+                                    json = Injekt.get(),
+                                    syncPreferences = syncPreferences,
+                                    notifier = SyncNotifier(context),
+                                )
+                                if (service.deleteAccount()) {
+                                    withUIContext { context.toast(KMR.strings.pref_shiori_delete_account_success) }
+                                }
+                            }
+                        },
+                        onDismissRequest = { confirmOpen = false },
+                    )
+                }
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(KMR.strings.pref_shiori_delete_account),
+                    subtitle = stringResource(KMR.strings.pref_shiori_delete_account_summ),
+                    onClick = { confirmOpen = true },
+                )
+            },
+        )
+    }
+
+    @Composable
+    private fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = { Text(text = stringResource(KMR.strings.pref_shiori_key_title)) },
+            text = {
+                Column {
+                    Text(text = stringResource(KMR.strings.pref_shiori_key_warning))
+                    Text(text = rootKey, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        context.copyToClipboard(rootKey, rootKey)
+                        context.toast(KMR.strings.pref_shiori_key_copied)
+                    },
+                ) {
+                    Text(text = stringResource(MR.strings.action_copy_to_clipboard))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_ok))
+                }
+            },
+        )
+    }
+
+    @Composable
+    private fun DeleteShioriAccountDialog(onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+        AlertDialog(
+            onDismissRequest = onDismissRequest,
+            title = { Text(text = stringResource(KMR.strings.pref_shiori_delete_account_confirm_title)) },
+            text = { Text(text = stringResource(KMR.strings.pref_shiori_delete_account_confirm_message)) },
+            dismissButton = {
+                TextButton(onClick = onDismissRequest) {
+                    Text(text = stringResource(MR.strings.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onConfirm) {
+                    Text(text = stringResource(MR.strings.action_ok))
+                }
+            },
         )
     }
     // KMK <--

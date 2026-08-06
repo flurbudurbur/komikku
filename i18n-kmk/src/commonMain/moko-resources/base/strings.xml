@@ -129,6 +129,21 @@
     <string name="pref_webdav_password_summ">Enter your WebDAV account password</string>
     <string name="pref_webdav_folder">WebDAV data folder</string>
     <string name="pref_webdav_folder_summ">The application will store the data in this folder</string>
+    <string name="shiori">Shiori</string>
+    <string name="pref_shiori_host">Shiori server URL</string>
+    <string name="pref_shiori_host_summ">Enter the address of your self-hosted shiori-rs server</string>
+    <string name="pref_shiori_root_key">Account key</string>
+    <string name="pref_shiori_root_key_summ">Paste an existing key to add this device to an account, or generate a new one below</string>
+    <string name="pref_shiori_invalid_key">That key isn\'t valid — check for a typo</string>
+    <string name="pref_shiori_generate_key">Generate new key</string>
+    <string name="pref_shiori_key_title">Your Shiori account key</string>
+    <string name="pref_shiori_key_warning">This key is the account. Anyone with it has your data. If you lose it, nobody can recover it — not even the server.</string>
+    <string name="pref_shiori_key_copied">Key copied to clipboard</string>
+    <string name="pref_shiori_delete_account">Delete remote account</string>
+    <string name="pref_shiori_delete_account_summ">Immediately and permanently deletes the account and its data from the server</string>
+    <string name="pref_shiori_delete_account_confirm_title">Delete remote Shiori account?</string>
+    <string name="pref_shiori_delete_account_confirm_message">This immediately and permanently deletes the account and all synced data from the server. This cannot be undone.</string>
+    <string name="pref_shiori_delete_account_success">Remote account deleted</string>
     <!-- Advanced section -->
     <string name="pref_clean_invalid_downloads">Clean invalid downloads</string>
     <string name="pref_clean_invalid_downloads_summary">Find and remove all downloads, files, folders which are not saved in your library</string>

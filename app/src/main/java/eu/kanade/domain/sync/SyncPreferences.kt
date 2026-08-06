@@ -24,6 +24,11 @@ class SyncPreferences(
     fun webDavUsername() = preferenceStore.getString("connection_webdav_username", "")
     fun webDavPassword() = preferenceStore.getString("connection_webdav_password", "")
     fun webDavFolder() = preferenceStore.getString("connection_webdav_folder", "komikku")
+
+    // Shiori: host has no default (there's no public instance — self-hosted only),
+    // root key is the canonical 32-char Crockford base32 string (blank = unconfigured).
+    fun shioriHost() = preferenceStore.getString("connection_shiori_host", "")
+    fun shioriRootKey() = preferenceStore.getString("connection_shiori_root_key", "")
     // KMK <--
 
     fun googleDriveAccessToken() = preferenceStore.getString(

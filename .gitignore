@@ -17,6 +17,12 @@ local.properties
 # macOS specific files
 .DS_Store
 
+# devenv / direnv
+.devenv*
+devenv.local.nix
+.direnv/
+.android/
+
 /app/client_secrets.json
 /app/google-services.json
 *.jks
