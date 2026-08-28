@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -900,6 +901,13 @@ object SettingsDataScreen : SearchableSettings {
                 title = stringResource(KMR.strings.pref_shiori_root_key),
             ) {
                 val currentKey by syncPreferences.shioriRootKey().collectAsState()
+                var showCurrentKeyDialog by remember { mutableStateOf(false) }
+                if (showCurrentKeyDialog) {
+                    ShioriKeyDialog(
+                        rootKey = currentKey,
+                        onDismissRequest = { showCurrentKeyDialog = false },
+                    )
+                }
                 EditTextPreferenceWidget(
                     title = stringResource(KMR.strings.pref_shiori_root_key),
                     subtitle = stringResource(KMR.strings.pref_shiori_root_key_summ),
@@ -923,14 +931,27 @@ object SettingsDataScreen : SearchableSettings {
                         }
                     },
                     widget = {
-                        IconButton(
-                            onClick = { shioriQrScanLauncher.launch(shioriScanOptions) },
-                            modifier = Modifier.padding(start = TrailingWidgetBuffer),
-                        ) {
-                            Icon(
-                                Icons.Filled.QrCodeScanner,
-                                contentDescription = stringResource(KMR.strings.pref_shiori_scan_key),
-                            )
+                        Row {
+                            if (currentKey.isNotBlank()) {
+                                IconButton(
+                                    onClick = { showCurrentKeyDialog = true },
+                                    modifier = Modifier.padding(start = TrailingWidgetBuffer),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.QrCode,
+                                        contentDescription = stringResource(KMR.strings.pref_shiori_show_key_qr),
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { shioriQrScanLauncher.launch(shioriScanOptions) },
+                                modifier = Modifier.padding(start = TrailingWidgetBuffer),
+                            ) {
+                                Icon(
+                                    Icons.Filled.QrCodeScanner,
+                                    contentDescription = stringResource(KMR.strings.pref_shiori_scan_key),
+                                )
+                            }
                         }
                     },
                 )

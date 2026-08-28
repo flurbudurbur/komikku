@@ -145,6 +145,7 @@
     <string name="pref_shiori_delete_account_confirm_message">This immediately and permanently deletes the account and all synced data from the server. This cannot be undone.</string>
     <string name="pref_shiori_delete_account_success">Remote account deleted</string>
     <string name="pref_shiori_scan_key">Scan key from another device</string>
+    <string name="pref_shiori_show_key_qr">Show key as QR code</string>
     <string name="pref_shiori_reset_sync_state">Reset sync state</string>
     <string name="pref_shiori_reset_sync_state_summ">Clears this device\'s remembered sync version and merge history for this account — use this after acknowledging a sync was aborted due to a detected rollback</string>
     <string name="pref_shiori_reset_sync_state_confirm_title">Reset Shiori sync state?</string>
