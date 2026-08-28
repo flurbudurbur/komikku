@@ -26,7 +26,12 @@ import java.security.SecureRandom
  */
 class ShioriApiClient(
     private val json: Json,
-    private val client: OkHttpClient = OkHttpClient(),
+    // Every request is signed with a fresh nonce + timestamp; OkHttp's default
+    // connection-failure retry resends the *same* Request object byte-for-byte,
+    // which trips the server's nonce replay check (docs/06-client.md's client
+    // checklist). Retrying is [eu.kanade.tachiyomi.data.sync.service.ShioriSyncService]'s
+    // job, since only the caller can re-sign.
+    private val client: OkHttpClient = OkHttpClient.Builder().retryOnConnectionFailure(false).build(),
 ) {
     private val random = SecureRandom()
 
@@ -127,7 +132,11 @@ class ShioriApiClient(
             .build()
     }
 
-    private fun baseUrl(host: String): String = host.trimEnd('/')
+    private fun baseUrl(host: String): String {
+        val trimmed = host.trimEnd('/')
+        val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+        return withScheme
+    }
 
     private fun parseError(response: Response): ShioriError {
         val bodyStr = try {

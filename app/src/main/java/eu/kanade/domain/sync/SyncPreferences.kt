@@ -29,6 +29,21 @@ class SyncPreferences(
     // root key is the canonical 32-char Crockford base32 string (blank = unconfigured).
     fun shioriHost() = preferenceStore.getString("connection_shiori_host", "")
     fun shioriRootKey() = preferenceStore.getString("connection_shiori_root_key", "")
+
+    // Rollback-detection + three-way merge state (shiori-rs docs/06-client.md), scoped
+    // per-account by `accountIdHex` so switching keys never carries stale state across
+    // accounts. App state, not user-editable/exported settings.
+    fun shioriLastSyncedVersion(accountIdHex: String) = preferenceStore.getLong(
+        Preference.appStateKey("shiori_last_synced_version_$accountIdHex"),
+        0L,
+    )
+
+    // Base64-encoded protobuf `Backup` — the snapshot last successfully synced, used as
+    // the `base` for ShioriMerge's three-way merge. Blank = no base yet.
+    fun shioriLastSyncedBase(accountIdHex: String) = preferenceStore.getString(
+        Preference.appStateKey("shiori_last_synced_base_$accountIdHex"),
+        "",
+    )
     // KMK <--
 
     fun googleDriveAccessToken() = preferenceStore.getString(

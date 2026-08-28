@@ -81,45 +81,8 @@ class SyncManager(
             chaptersQueries.resetIsSyncing()
         }
 
-        val syncOptions = syncPreferences.getSyncSettings()
-        val databaseManga = getAllMangaThatNeedsSync()
-
-        val backupOptions = BackupOptions(
-            libraryEntries = syncOptions.libraryEntries,
-            categories = syncOptions.categories,
-            chapters = syncOptions.chapters,
-            tracking = syncOptions.tracking,
-            history = syncOptions.history,
-            extensionStores = syncOptions.extensionStores,
-            appSettings = syncOptions.appSettings,
-            sourceSettings = syncOptions.sourceSettings,
-            privateSettings = syncOptions.privateSettings,
-
-            // SY -->
-            customInfo = syncOptions.customInfo,
-            readEntries = syncOptions.readEntries,
-            savedSearchesFeeds = syncOptions.savedSearchesFeeds,
-            // SY <--
-        )
-
         logcat(LogPriority.DEBUG) { "Begin create backup" }
-        val backupManga = backupCreator.backupMangas(databaseManga, backupOptions)
-        val backup = Backup(
-            backupManga = backupManga,
-            backupCategories = backupCreator.backupCategories(backupOptions),
-            backupSources = backupCreator.backupSources(backupManga),
-            backupPreferences = backupCreator.backupAppPreferences(backupOptions),
-            backupSourcePreferences = backupCreator.backupSourcePreferences(backupOptions),
-            backupExtensionStores = backupCreator.backupExtensionStores(backupOptions),
-
-            // SY -->
-            backupSavedSearches = backupCreator.backupSavedSearches(backupOptions),
-            // SY <--
-
-            // KMK -->
-            backupFeeds = backupCreator.backupFeeds(backupOptions),
-            // KMK <--
-        )
+        val (databaseManga, backup) = buildLocalBackup()
         logcat(LogPriority.DEBUG) { "End create backup" }
 
         // Create the SyncData object
@@ -238,6 +201,65 @@ class SyncManager(
             logcat(LogPriority.ERROR) { "Failed to write sync data to file" }
         }
     }
+
+    /** Local library state, shaped by the user's sync settings — shared by [syncData] and [rekeyShiori]. */
+    private suspend fun buildLocalBackup(): Pair<List<Manga>, Backup> {
+        val syncOptions = syncPreferences.getSyncSettings()
+        val databaseManga = getAllMangaThatNeedsSync()
+
+        val backupOptions = BackupOptions(
+            libraryEntries = syncOptions.libraryEntries,
+            categories = syncOptions.categories,
+            chapters = syncOptions.chapters,
+            tracking = syncOptions.tracking,
+            history = syncOptions.history,
+            extensionStores = syncOptions.extensionStores,
+            appSettings = syncOptions.appSettings,
+            sourceSettings = syncOptions.sourceSettings,
+            privateSettings = syncOptions.privateSettings,
+
+            // SY -->
+            customInfo = syncOptions.customInfo,
+            readEntries = syncOptions.readEntries,
+            savedSearchesFeeds = syncOptions.savedSearchesFeeds,
+            // SY <--
+        )
+
+        val backupManga = backupCreator.backupMangas(databaseManga, backupOptions)
+        val backup = Backup(
+            backupManga = backupManga,
+            backupCategories = backupCreator.backupCategories(backupOptions),
+            backupSources = backupCreator.backupSources(backupManga),
+            backupPreferences = backupCreator.backupAppPreferences(backupOptions),
+            backupSourcePreferences = backupCreator.backupSourcePreferences(backupOptions),
+            backupExtensionStores = backupCreator.backupExtensionStores(backupOptions),
+
+            // SY -->
+            backupSavedSearches = backupCreator.backupSavedSearches(backupOptions),
+            // SY <--
+
+            // KMK -->
+            backupFeeds = backupCreator.backupFeeds(backupOptions),
+            // KMK <--
+        )
+        return databaseManga to backup
+    }
+
+    // KMK -->
+    /**
+     * Re-keying / device revocation for the Shiori backend — shiori-rs/docs/06-client.md's
+     * *only* revocation mechanism (PLAN.md item 6). Builds the current local library exactly
+     * like [syncData] does, then hands it to [ShioriSyncService.rekey] to generate a new
+     * account, push under it, and delete the old one. Does not itself store the new key —
+     * the caller (settings UI) does that once the user has seen/backed it up.
+     */
+    suspend fun rekeyShiori(): ShioriSyncService.RekeyResult {
+        val (_, backup) = buildLocalBackup()
+        val syncData = SyncData(deviceId = syncPreferences.uniqueDeviceID(), backup = backup)
+        val service = ShioriSyncService(context, json, syncPreferences, notifier)
+        return service.rekey(syncData)
+    }
+    // KMK <--
 
     private fun writeSyncDataToCache(context: Context, backup: Backup): Uri? {
         val cacheFile = File(context.cacheDir, "tachiyomi_sync_data.proto.gz")
