@@ -134,10 +134,10 @@
     <string name="pref_shiori_host_summ">Enter the address of your self-hosted shiori-rs server</string>
     <string name="pref_shiori_root_key">Account key</string>
     <string name="pref_shiori_root_key_summ">Paste an existing key to add this device to an account, or generate a new one below</string>
-    <string name="pref_shiori_invalid_key">That key isn\'t valid — check for a typo</string>
+    <string name="pref_shiori_invalid_key">That key isn\'t valid, check for a typo</string>
     <string name="pref_shiori_generate_key">Generate new key</string>
     <string name="pref_shiori_key_title">Your Shiori account key</string>
-    <string name="pref_shiori_key_warning">This key is the account. Anyone with it has your data. If you lose it, nobody can recover it — not even the server.</string>
+    <string name="pref_shiori_key_warning">This key is the account. Anyone with it has your data. If you lose it, nobody can recover it, not even the server.</string>
     <string name="pref_shiori_key_copied">Key copied to clipboard</string>
     <string name="pref_shiori_delete_account">Delete remote account</string>
     <string name="pref_shiori_delete_account_summ">Immediately and permanently deletes the account and its data from the server</string>
@@ -147,17 +147,17 @@
     <string name="pref_shiori_scan_key">Scan key from another device</string>
     <string name="pref_shiori_show_key_qr">Show key as QR code</string>
     <string name="pref_shiori_reset_sync_state">Reset sync state</string>
-    <string name="pref_shiori_reset_sync_state_summ">Clears this device\'s remembered sync version and merge history for this account — use this after acknowledging a sync was aborted due to a detected rollback</string>
+    <string name="pref_shiori_reset_sync_state_summ">Clears this device\'s remembered sync version and merge history for this account. Use this after acknowledging a sync was aborted due to a detected rollback</string>
     <string name="pref_shiori_reset_sync_state_confirm_title">Reset Shiori sync state?</string>
-    <string name="pref_shiori_reset_sync_state_confirm_message">This clears the version and merge history this device remembers for the current account. Only do this if you understand why a sync was aborted (see the error notification) — the next sync will treat the server\'s current data as authoritative.</string>
+    <string name="pref_shiori_reset_sync_state_confirm_message">This clears the version and merge history this device remembers for the current account. Only do this if you understand why a sync was aborted; the error notification explains why. The next sync will treat the server\'s current data as authoritative.</string>
     <string name="pref_shiori_reset_sync_state_success">Sync state reset</string>
     <string name="pref_shiori_rekey">Rotate account key</string>
-    <string name="pref_shiori_rekey_summ">Generates a new key, moves your library to it, and deletes the old account — the only way to revoke a device\'s access</string>
+    <string name="pref_shiori_rekey_summ">Generates a new key, moves your library to it, and deletes the old account. This is the only way to revoke a device\'s access</string>
     <string name="pref_shiori_rekey_confirm_title">Rotate the Shiori account key?</string>
-    <string name="pref_shiori_rekey_confirm_message">This creates a new account with a new key, pushes your current library to it, then deletes the old account. Any other device still using the old key will lose access and need the new key (shown next, via QR or copy) to keep syncing.</string>
+    <string name="pref_shiori_rekey_confirm_message">This creates a new account with a new key, pushes your current library to it, then deletes the old account. Any other device still using the old key will lose access and will need the new key below to keep syncing.</string>
     <string name="pref_shiori_rekey_in_progress">Rotating key…</string>
     <string name="pref_shiori_rekey_success">Key rotated. Update your other devices with the new key below.</string>
-    <string name="pref_shiori_rekey_success_old_not_confirmed">Key rotated, but the old account\'s deletion could not be confirmed — it may still exist on the server.</string>
+    <string name="pref_shiori_rekey_success_old_not_confirmed">Key rotated, but the old account\'s deletion could not be confirmed. It may still exist on the server.</string>
     <string name="pref_shiori_rekey_failed">Key rotation failed: %1$s</string>
     <!-- Advanced section -->
     <string name="pref_clean_invalid_downloads">Clean invalid downloads</string>
