@@ -1,0 +1,8 @@
+{
+  "_comment": "Conformance vectors for scheme v1 key derivation (docs/03-crypto.md#key-derivation). Any implementation of shiori's key derivation, in any language, must reproduce these exact outputs from this exact root_key. Regenerate with: cargo run -p shiori-core --example gen_vectors [ROOT_KEY]",
+  "root_key": "JYSJ2WHHMZJF3ZTTT28R5NK4FHAW9KZ3",
+  "account_id": "8edadff8498820dcfb3d7169f4381695",
+  "ed25519_public_key_b64": "FJ5Ul_aigiQpy6WGMo94EtFhYivlOyLKXJ0HWLFCKl4",
+  "ed25519_signing_key_bytes_b64": "-mmvAO724mz6Z7OdKdsO_BzW1AOMSqAQ4tXuosL2dCQ",
+  "k_data_b64": "AA07QpOk-oYJsVdV7cVgdS9uTty8QLNV7G1RVVFxwbQ"
+}
