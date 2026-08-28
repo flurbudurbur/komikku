@@ -21,7 +21,7 @@
   android = {
     enable = true;
     platforms.version = [ "36" ];
-    buildTools.version = [ "35.0.1" ];
+    buildTools.version = [ "35.0.1" "35.0.0" ];
 
     # No native (NDK) code, emulator, or device use in this repo/CI —
     # keep the closure small by skipping the pieces Komikku doesn't need.
