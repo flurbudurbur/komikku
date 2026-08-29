@@ -12,7 +12,7 @@ class BaselineProfileGenerator {
 
     @Test
     fun generate() = baselineProfileRule.collect(
-        packageName = "app.komikku.benchmark",
+        packageName = "gg.shiori.komikku.benchmark",
         profileBlock = {
             pressHome()
             startActivityAndWait()
