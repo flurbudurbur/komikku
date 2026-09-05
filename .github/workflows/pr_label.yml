@@ -4,11 +4,6 @@ on:
   pull_request:
     types: [opened]
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
-
 jobs:
   label_pr:
     runs-on: 'ubuntu-24.04'
