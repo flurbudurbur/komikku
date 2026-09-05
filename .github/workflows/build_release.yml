@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   prepare-build:
-    runs-on: 'ubuntu-24.04'
+    runs-on: "ubuntu-24.04"
     outputs:
       VERSION_TAG: ${{ steps.get_tag.outputs.VERSION_TAG }}
       CURRENT_SHA: ${{ steps.current_commit.outputs.CURRENT_SHA }}
@@ -79,7 +79,7 @@ jobs:
 
   build-app:
     name: Build release app
-    runs-on: 'ubuntu-24.04'
+    runs-on: "ubuntu-24.04"
     needs: prepare-build
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
@@ -97,20 +97,6 @@ jobs:
       - name: Set up Android SDK
         uses: https://github.com/android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
 
-      - name: Write google-services.json
-        uses: https://github.com/DamianReeves/write-file-action@6929a9a6d1807689191dcc8bbe62b54d70a32b42 # v1.3
-        with:
-          path: app/google-services.json
-          contents: ${{ secrets.GOOGLE_SERVICES_JSON }}
-          write-mode: overwrite
-
-      - name: Write client_secrets.json
-        uses: https://github.com/DamianReeves/write-file-action@6929a9a6d1807689191dcc8bbe62b54d70a32b42 # v1.3
-        with:
-          path: app/src/main/assets/client_secrets.json
-          contents: ${{ secrets.GOOGLE_CLIENT_SECRETS_JSON }}
-          write-mode: overwrite
-
       - name: Set up gradle
         uses: https://github.com/gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
 
@@ -118,7 +104,7 @@ jobs:
         run: ./gradlew spotlessCheck
 
       - name: Build app
-        run: ./gradlew assembleRelease -Pinclude-telemetry -Penable-updater
+        run: ./gradlew assembleRelease
 
       - name: Run unit tests
         run: ./gradlew testReleaseUnitTest
@@ -137,7 +123,7 @@ jobs:
           path: app/build/outputs/mapping/release
 
   release-app:
-    runs-on: 'ubuntu-24.04'
+    runs-on: "ubuntu-24.04"
     needs:
       - prepare-build
       - build-app
@@ -171,7 +157,7 @@ jobs:
           keyStorePassword: ${{ secrets.KEY_STORE_PASSWORD }}
           keyPassword: ${{ secrets.KEY_PASSWORD }}
         env:
-          BUILD_TOOLS_VERSION: '35.0.1'
+          BUILD_TOOLS_VERSION: "35.0.1"
 
       - name: Get SHA & clean up build artifacts
         id: get_sha
@@ -185,10 +171,11 @@ jobs:
           mv app/build/outputs/apk/release/app-x86_64-release-unsigned-signed.apk Komikku-x86_64-${{ needs.prepare-build.outputs.VERSION_TAG }}.apk
 
       - name: Create release
-        uses: https://github.com/softprops/action-gh-release@718ea10b132b3b2eba29c1007bb80653f286566b # v3.0.1
+        uses: https://github.com/softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
           tag_name: ${{ needs.prepare-build.outputs.VERSION_TAG }}
           name: Komikku ${{ needs.prepare-build.outputs.VERSION_TAG }}
+          preserve_order: true
           body: |
             #### What's Changed
             ##### New
