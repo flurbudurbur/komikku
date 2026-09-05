@@ -159,6 +159,8 @@
     <string name="pref_shiori_rekey_success">Key rotated. Update your other devices with the new key below.</string>
     <string name="pref_shiori_rekey_success_old_not_confirmed">Key rotated, but the old account\'s deletion could not be confirmed. It may still exist on the server.</string>
     <string name="pref_shiori_rekey_failed">Key rotation failed: %1$s</string>
+    <string name="pref_shiori_account_management">Account management</string>
+    <string name="pref_shiori_account_management_summ">Reset sync state or permanently delete your account</string>
     <!-- Advanced section -->
     <string name="pref_clean_invalid_downloads">Clean invalid downloads</string>
     <string name="pref_clean_invalid_downloads_summary">Find and remove all downloads, files, folders which are not saved in your library</string>

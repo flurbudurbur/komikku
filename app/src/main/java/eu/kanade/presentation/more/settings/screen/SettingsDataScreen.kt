@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.activity.compose.ManagedActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.QrCode
@@ -40,24 +38,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import com.google.zxing.BarcodeFormat
 import com.google.zxing.client.android.Intents
 import com.hippo.unifile.UniFile
-import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen.PasswordDialog
+import eu.kanade.presentation.more.settings.screen.data.ConfirmShioriActionDialog
 import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
+import eu.kanade.presentation.more.settings.screen.data.ShioriAccountScreen
+import eu.kanade.presentation.more.settings.screen.data.ShioriKeyDialog
 import eu.kanade.presentation.more.settings.screen.data.StorageInfo
 import eu.kanade.presentation.more.settings.screen.data.SyncSettingsSelector
 import eu.kanade.presentation.more.settings.screen.data.SyncTriggerOptionsScreen
@@ -74,13 +71,11 @@ import eu.kanade.tachiyomi.data.export.LibraryExporter
 import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
-import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.ShioriSyncService
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.util.system.DeviceUtil
-import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -864,6 +859,7 @@ object SettingsDataScreen : SearchableSettings {
     // KMK -->
     @Composable
     private fun getShioriPreferences(syncPreferences: SyncPreferences): List<Preference> {
+        val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
 
@@ -957,6 +953,7 @@ object SettingsDataScreen : SearchableSettings {
                 )
             },
             run {
+                val currentKey by syncPreferences.shioriRootKey().collectAsState()
                 var generatedKey by remember { mutableStateOf<String?>(null) }
                 generatedKey?.let { key ->
                     ShioriKeyDialog(
@@ -964,18 +961,7 @@ object SettingsDataScreen : SearchableSettings {
                         onDismissRequest = { generatedKey = null },
                     )
                 }
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(KMR.strings.pref_shiori_generate_key),
-                    onClick = {
-                        val newKey = RootKey.generate()
-                        scope.launch { syncPreferences.shioriRootKey().set(newKey.canonicalString()) }
-                        generatedKey = newKey.canonicalString()
-                    },
-                )
-            },
-            run {
                 var confirmOpen by remember { mutableStateOf(false) }
-                var newKey by remember { mutableStateOf<String?>(null) }
                 if (confirmOpen) {
                     ConfirmShioriActionDialog(
                         title = stringResource(KMR.strings.pref_shiori_rekey_confirm_title),
@@ -994,7 +980,10 @@ object SettingsDataScreen : SearchableSettings {
                                                     KMR.strings.pref_shiori_rekey_success_old_not_confirmed
                                                 },
                                             )
-                                            newKey = result.newKey.canonicalString()
+                                            // Show the new key (QR + copy) so the user can update their other
+                                            // devices — the only way any device learns the rotated key
+                                            // (shiori-rs docs/06-client.md).
+                                            generatedKey = result.newKey.canonicalString()
                                         }
                                     }
                                     is ShioriSyncService.RekeyResult.Failed -> {
@@ -1008,138 +997,33 @@ object SettingsDataScreen : SearchableSettings {
                         onDismissRequest = { confirmOpen = false },
                     )
                 }
-                // Show the new key (QR + copy) so the user can update their other devices —
-                // the only way any device learns the rotated key (shiori-rs docs/06-client.md).
-                newKey?.let { key ->
-                    ShioriKeyDialog(
-                        rootKey = key,
-                        onDismissRequest = { newKey = null },
-                    )
-                }
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(KMR.strings.pref_shiori_rekey),
-                    subtitle = stringResource(KMR.strings.pref_shiori_rekey_summ),
-                    onClick = { confirmOpen = true },
-                )
-            },
-            run {
-                var confirmOpen by remember { mutableStateOf(false) }
-                if (confirmOpen) {
-                    ConfirmShioriActionDialog(
-                        title = stringResource(KMR.strings.pref_shiori_reset_sync_state_confirm_title),
-                        message = stringResource(KMR.strings.pref_shiori_reset_sync_state_confirm_message),
-                        onConfirm = {
-                            confirmOpen = false
-                            val service = ShioriSyncService(
-                                context = context,
-                                json = Injekt.get(),
-                                syncPreferences = syncPreferences,
-                                notifier = SyncNotifier(context),
-                            )
-                            service.resetSyncState()
-                            context.toast(KMR.strings.pref_shiori_reset_sync_state_success)
+                // KMK -->
+                // Once a key exists, regenerating one from scratch here (instead of rotating)
+                // would silently orphan the current account on next sync, so this slot switches
+                // to the safe rotate-key flow rather than offering both actions side by side.
+                // KMK <--
+                if (currentKey.isBlank()) {
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(KMR.strings.pref_shiori_generate_key),
+                        onClick = {
+                            val newKey = RootKey.generate()
+                            scope.launch { syncPreferences.shioriRootKey().set(newKey.canonicalString()) }
+                            generatedKey = newKey.canonicalString()
                         },
-                        onDismissRequest = { confirmOpen = false },
+                    )
+                } else {
+                    Preference.PreferenceItem.TextPreference(
+                        title = stringResource(KMR.strings.pref_shiori_rekey),
+                        subtitle = stringResource(KMR.strings.pref_shiori_rekey_summ),
+                        onClick = { confirmOpen = true },
                     )
                 }
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(KMR.strings.pref_shiori_reset_sync_state),
-                    subtitle = stringResource(KMR.strings.pref_shiori_reset_sync_state_summ),
-                    onClick = { confirmOpen = true },
-                )
             },
-            run {
-                var confirmOpen by remember { mutableStateOf(false) }
-                if (confirmOpen) {
-                    ConfirmShioriActionDialog(
-                        title = stringResource(KMR.strings.pref_shiori_delete_account_confirm_title),
-                        message = stringResource(KMR.strings.pref_shiori_delete_account_confirm_message),
-                        onConfirm = {
-                            confirmOpen = false
-                            scope.launch {
-                                val service = ShioriSyncService(
-                                    context = context,
-                                    json = Injekt.get(),
-                                    syncPreferences = syncPreferences,
-                                    notifier = SyncNotifier(context),
-                                )
-                                if (service.deleteAccount()) {
-                                    withUIContext { context.toast(KMR.strings.pref_shiori_delete_account_success) }
-                                }
-                            }
-                        },
-                        onDismissRequest = { confirmOpen = false },
-                    )
-                }
-                Preference.PreferenceItem.TextPreference(
-                    title = stringResource(KMR.strings.pref_shiori_delete_account),
-                    subtitle = stringResource(KMR.strings.pref_shiori_delete_account_summ),
-                    onClick = { confirmOpen = true },
-                )
-            },
-        )
-    }
-
-    @Composable
-    private fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
-        val context = LocalContext.current
-        val qrBitmap = remember(rootKey) {
-            runCatching {
-                BarcodeEncoder().encodeBitmap(rootKey, BarcodeFormat.QR_CODE, 480, 480).asImageBitmap()
-            }.getOrNull()
-        }
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = { Text(text = stringResource(KMR.strings.pref_shiori_key_title)) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(text = stringResource(KMR.strings.pref_shiori_key_warning))
-                    qrBitmap?.let { bitmap ->
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = stringResource(KMR.strings.pref_shiori_key_title),
-                            modifier = Modifier
-                                .padding(top = 12.dp)
-                                .size(220.dp),
-                        )
-                    }
-                    Text(text = rootKey, modifier = Modifier.padding(top = 8.dp))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        context.copyToClipboard(rootKey, rootKey)
-                        context.toast(KMR.strings.pref_shiori_key_copied)
-                    },
-                ) {
-                    Text(text = stringResource(MR.strings.action_copy_to_clipboard))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_ok))
-                }
-            },
-        )
-    }
-
-    @Composable
-    private fun ConfirmShioriActionDialog(title: String, message: String, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            title = { Text(text = title) },
-            text = { Text(text = message) },
-            dismissButton = {
-                TextButton(onClick = onDismissRequest) {
-                    Text(text = stringResource(MR.strings.action_cancel))
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onConfirm) {
-                    Text(text = stringResource(MR.strings.action_ok))
-                }
-            },
+            Preference.PreferenceItem.TextPreference(
+                title = stringResource(KMR.strings.pref_shiori_account_management),
+                subtitle = stringResource(KMR.strings.pref_shiori_account_management_summ),
+                onClick = { navigator.push(ShioriAccountScreen()) },
+            ),
         )
     }
     // KMK <--

@@ -1,0 +1,92 @@
+package eu.kanade.presentation.more.settings.screen.data
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
+import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.system.toast
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.kmk.KMR
+import tachiyomi.presentation.core.i18n.stringResource
+
+// KMK -->
+/**
+ * Shared between [eu.kanade.presentation.more.settings.screen.SettingsDataScreen] and
+ * [ShioriAccountScreen] so both can surface the same Shiori dialogs.
+ */
+@Composable
+internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
+    val context = LocalContext.current
+    val qrBitmap = remember(rootKey) {
+        runCatching {
+            BarcodeEncoder().encodeBitmap(rootKey, BarcodeFormat.QR_CODE, 480, 480).asImageBitmap()
+        }.getOrNull()
+    }
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(text = stringResource(KMR.strings.pref_shiori_key_title)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(text = stringResource(KMR.strings.pref_shiori_key_warning))
+                qrBitmap?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = stringResource(KMR.strings.pref_shiori_key_title),
+                        modifier = Modifier
+                            .padding(top = 12.dp)
+                            .size(220.dp),
+                    )
+                }
+                Text(text = rootKey, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    context.copyToClipboard(rootKey, rootKey)
+                    context.toast(KMR.strings.pref_shiori_key_copied)
+                },
+            ) {
+                Text(text = stringResource(MR.strings.action_copy_to_clipboard))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_ok))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun ConfirmShioriActionDialog(title: String, message: String, onConfirm: () -> Unit, onDismissRequest: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(text = title) },
+        text = { Text(text = message) },
+        dismissButton = {
+            TextButton(onClick = onDismissRequest) {
+                Text(text = stringResource(MR.strings.action_cancel))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(text = stringResource(MR.strings.action_ok))
+            }
+        },
+    )
+}
+// KMK <--
