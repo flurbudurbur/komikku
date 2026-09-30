@@ -32,6 +32,11 @@ dependencyResolutionManagement {
     }
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // FlexibleAdapter's pinned JitPack build (c8013533) is no longer served by
+        // JitPack; the exact artifact Gradle resolved before is vendored under
+        // libs/m2 under the same coordinates, so transitive deps still come from
+        // its POM. Keep this ahead of the remote repositories.
+        maven(url = rootDir.resolve("libs/m2").toURI())
         mavenCentral()
         google()
         maven(url = "https://www.jitpack.io")
