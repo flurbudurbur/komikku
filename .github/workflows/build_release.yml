@@ -32,14 +32,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Get previous release
-        id: last_release
-        uses: https://github.com/InsonusK/get-latest-release@7a9ff16c8c6b7ead5d71c0f1cc61f2703170eade # v1.1.0
-        with:
-          myToken: ${{ github.token }}
-          exclude_types: "draft|prerelease"
-          view_top: 1
-
       - name: Curren commit
         id: current_commit
         run: |
@@ -50,32 +42,27 @@ jobs:
           echo "CURRENT_SHA=$current_sha"
           echo "CURRENT_SHA=$current_sha" >> $GITHUB_OUTPUT
 
-      - name: Previous commit
+      - name: Previous release
         id: previous_commit
         run: |
-          commit_count_diff=$(git rev-list --count "${{ steps.last_release.outputs.tag_name }}"..HEAD)
-
-          # Fake at least 1 commits (to avoid no changes)
-          if [ "${commit_count_diff}" -eq 0 ]; then
-            commit_count_diff=1
-          fi
-
-          echo "commit_count_diff=$commit_count_diff"
-          prev_release_sha=$(git rev-parse --short HEAD~$commit_count_diff)
-          echo "PREV_RELEASE_SHA=$prev_release_sha"
-          echo "PREV_RELEASE_SHA=$prev_release_sha" >> $GITHUB_OUTPUT
-          echo "PREV_TAG_NAME=${{ steps.last_release.outputs.tag_name }}"
-          echo "PREV_TAG_NAME=${{ steps.last_release.outputs.tag_name }}" >> $GITHUB_OUTPUT
+          # The base comes from tags, not from the releases API. The previews this
+          # repo publishes (r*) sit on commits that are not ancestors of HEAD, so
+          # asking for "the latest release" and counting commits back to find its
+          # SHA produced a base unrelated to the release: the notes started
+          # mid-history and dropped whole feature sets. scripts/fork-changelog.sh
+          # resolves the same base for the body, so the range and the link agree.
+          base=$(CHANGELOG_BASE="${{ vars.CHANGELOG_BASE }}" bash scripts/fork-changelog.sh --print-base)
+          echo "PREV_TAG_NAME=$base"
+          echo "PREV_TAG_NAME=$base" >> $GITHUB_OUTPUT
+          echo "PREV_RELEASE_SHA=$(git rev-parse --short "$base")"
+          echo "PREV_RELEASE_SHA=$(git rev-parse --short "$base")" >> $GITHUB_OUTPUT
 
       - name: Commit logs
         id: commit_logs
         run: |
-          echo "COMMIT_LOGS<<{delimiter}
-          $(curl -H "Accept: application/vnd.github.v3+json" \
-            "${{ github.api_url }}/repos/${{ github.repository }}/compare/${{ steps.previous_commit.outputs.PREV_RELEASE_SHA }}...${{ steps.current_commit.outputs.CURRENT_SHA }}" \
-            | jq '[.commits[]|{message:(.commit.message | split("\n")), username:.author.login}]' \
-            | jq -r '.[]|"- \(.message | first) (@\(.username))"')
-          {delimiter}" >> $GITHUB_OUTPUT
+          echo "COMMIT_LOGS<<{delimiter}" >> $GITHUB_OUTPUT
+          CHANGELOG_BASE="${{ vars.CHANGELOG_BASE }}" bash scripts/fork-changelog.sh >> $GITHUB_OUTPUT
+          echo "{delimiter}" >> $GITHUB_OUTPUT
 
   build-app:
     name: Build release app
@@ -188,11 +175,6 @@ jobs:
           preserve_order: true
           body: |
             #### What's Changed
-            ##### New
-
-            ##### Improve
-
-            ##### Fix
 
             ${{ needs.prepare-build.outputs.COMMIT_LOGS }}
 
