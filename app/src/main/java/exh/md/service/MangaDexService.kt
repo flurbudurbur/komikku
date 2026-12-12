@@ -17,6 +17,7 @@ import exh.md.dto.ResultDto
 import exh.md.dto.StatisticsDto
 import exh.md.utils.MdApi
 import exh.md.utils.MdConstants
+import exh.md.utils.MdLang
 import exh.md.utils.MdUtil
 import exh.util.dropEmpty
 import exh.util.trimAll
@@ -46,7 +47,7 @@ class MangaDexService(
                             }
                         }
                         .build(),
-                    headers,
+                    headers = headers,
                     cache = CacheControl.FORCE_NETWORK,
                 ),
             ).awaitSuccess().parseAs()
@@ -68,7 +69,7 @@ class MangaDexService(
                             addQueryParameter("includes[]", MdConstants.Types.artist)
                         }
                         .build(),
-                    headers,
+                    headers = headers,
                     cache = CacheControl.FORCE_NETWORK,
                 ),
             ).awaitSuccess().parseAs()
@@ -89,7 +90,7 @@ class MangaDexService(
                             }
                         }
                         .build(),
-                    headers,
+                    headers = headers,
                     cache = CacheControl.FORCE_NETWORK,
                 ),
             ).awaitSuccess().parseAs()
@@ -108,10 +109,14 @@ class MangaDexService(
                         .apply {
                             addPathSegment(id)
                             addPathSegment("aggregate")
-                            addQueryParameter("translatedLanguage[]", translatedLanguage)
+                            // KMK -->
+                            if (translatedLanguage != MdLang.ALL) {
+                                // KMK <--
+                                addQueryParameter("translatedLanguage[]", translatedLanguage)
+                            }
                         }
                         .build(),
-                    headers,
+                    headers = headers,
                     cache = CacheControl.FORCE_NETWORK,
                 ),
             ).awaitSuccess().parseAs()
@@ -126,6 +131,9 @@ class MangaDexService(
         offset: Int,
         blockedGroups: String,
         blockedUploaders: String,
+        // KMK -->
+        includeUnavailable: Boolean,
+        // KMK <--
     ): ChapterListDto {
         val url = MdApi.manga.toHttpUrl()
             .newBuilder()
@@ -140,7 +148,14 @@ class MangaDexService(
                 addQueryParameter("contentRating[]", "suggestive")
                 addQueryParameter("contentRating[]", "erotica")
                 addQueryParameter("contentRating[]", "pornographic")
-                addQueryParameter("translatedLanguage[]", translatedLanguage)
+                // KMK -->
+                if (translatedLanguage != MdLang.ALL) {
+                    // KMK <--
+                    addQueryParameter("translatedLanguage[]", translatedLanguage)
+                }
+                // KMK -->
+                addQueryParameter("includeUnavailable", if (includeUnavailable) "1" else "0")
+                // KMK <--
                 addQueryParameter("offset", offset.toString())
                 blockedGroups.splitString().forEach {
                     addQueryParameter("excludedGroups[]", it)
@@ -155,7 +170,7 @@ class MangaDexService(
             client.newCall(
                 GET(
                     url,
-                    headers,
+                    headers = headers,
                     cache = CacheControl.FORCE_NETWORK,
                 ),
             ).awaitSuccess().parseAs()
@@ -164,7 +179,7 @@ class MangaDexService(
 
     suspend fun viewChapter(id: String): ChapterDto {
         return with(MdUtil.jsonParser) {
-            client.newCall(GET("${MdApi.chapter}/$id", headers, cache = CacheControl.FORCE_NETWORK))
+            client.newCall(GET("${MdApi.chapter}/$id", headers = headers, cache = CacheControl.FORCE_NETWORK))
                 .awaitSuccess()
                 .parseAs()
         }
@@ -172,7 +187,7 @@ class MangaDexService(
 
     suspend fun randomManga(): MangaDto {
         return with(MdUtil.jsonParser) {
-            client.newCall(GET("${MdApi.manga}/random", headers, cache = CacheControl.FORCE_NETWORK))
+            client.newCall(GET("${MdApi.manga}/random", headers = headers, cache = CacheControl.FORCE_NETWORK))
                 .awaitSuccess()
                 .parseAs()
         }
@@ -183,7 +198,7 @@ class MangaDexService(
             client.newCall(
                 POST(
                     MdConstants.atHomeReportUrl,
-                    headers,
+                    headers = headers,
                     body = MdUtil.encodeToBody(atHomeImageReportDto),
                     cache = CacheControl.FORCE_NETWORK,
                 ),
@@ -193,10 +208,9 @@ class MangaDexService(
 
     suspend fun getAtHomeServer(
         atHomeRequestUrl: String,
-        headers: Headers,
     ): AtHomeDto {
         return with(MdUtil.jsonParser) {
-            client.newCall(GET(atHomeRequestUrl, headers, CacheControl.FORCE_NETWORK))
+            client.newCall(GET(atHomeRequestUrl, headers = headers, cache = CacheControl.FORCE_NETWORK))
                 .awaitSuccess()
                 .parseAs()
         }
@@ -212,7 +226,7 @@ class MangaDexService(
                             addPathSegment("relation")
                         }
                         .build(),
-                    headers,
+                    headers = headers,
                     cache = CacheControl.FORCE_NETWORK,
                 ),
             ).awaitSuccess().parseAs()
@@ -232,7 +246,7 @@ class MangaDexService(
                             addQueryParameter("limit", "1")
                         }
                         .build(),
-                    headers,
+                    headers = headers,
                 ),
             ).awaitSuccess().parseAs()
         }

@@ -10,25 +10,25 @@ import java.util.UUID
 class SyncPreferences(
     private val preferenceStore: PreferenceStore,
 ) {
-    fun clientHost() = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
-    fun clientAPIKey() = preferenceStore.getString("connection_sync_client_api_key", "")
-    fun lastSyncTimestamp() = preferenceStore.getLong(Preference.appStateKey("last_sync_timestamp"), 0L)
+    val clientHost: Preference<String> = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
+    val clientAPIKey: Preference<String> = preferenceStore.getString("connection_sync_client_api_key", "")
+    val lastSyncTimestamp: Preference<Long> = preferenceStore.getLong(Preference.appStateKey("last_sync_timestamp"), 0L)
 
-    fun lastSyncEtag() = preferenceStore.getString("sync_etag", "")
+    val lastSyncEtag: Preference<String> = preferenceStore.getString("sync_etag", "")
 
-    fun syncInterval() = preferenceStore.getInt("sync_interval", 0)
-    fun syncService() = preferenceStore.getInt("sync_service", 0)
+    val syncInterval: Preference<Int> = preferenceStore.getInt("sync_interval", 0)
+    val syncService: Preference<Int> = preferenceStore.getInt("sync_service", 0)
 
     // KMK -->
-    fun webDavUrl() = preferenceStore.getString("connection_webdav_url", "")
-    fun webDavUsername() = preferenceStore.getString("connection_webdav_username", "")
-    fun webDavPassword() = preferenceStore.getString("connection_webdav_password", "")
-    fun webDavFolder() = preferenceStore.getString("connection_webdav_folder", "komikku")
+    val webDavUrl: Preference<String> = preferenceStore.getString("connection_webdav_url", "")
+    val webDavUsername: Preference<String> = preferenceStore.getString("connection_webdav_username", "")
+    val webDavPassword: Preference<String> = preferenceStore.getString("connection_webdav_password", "")
+    val webDavFolder: Preference<String> = preferenceStore.getString("connection_webdav_folder", "komikku")
 
     // Shiori: host has no default (there's no public instance — self-hosted only),
     // root key is the canonical 32-char Crockford base32 string (blank = unconfigured).
-    fun shioriHost() = preferenceStore.getString("connection_shiori_host", "")
-    fun shioriRootKey() = preferenceStore.getString("connection_shiori_root_key", "")
+    val shioriHost: Preference<String> = preferenceStore.getString("connection_shiori_host", "")
+    val shioriRootKey: Preference<String> = preferenceStore.getString("connection_shiori_root_key", "")
 
     // Rollback-detection + three-way merge state (shiori-rs docs/06-client.md), scoped
     // per-account by `accountIdHex` so switching keys never carries stale state across
@@ -46,12 +46,12 @@ class SyncPreferences(
     )
     // KMK <--
 
-    fun googleDriveAccessToken() = preferenceStore.getString(
+    val googleDriveAccessToken: Preference<String> = preferenceStore.getString(
         Preference.appStateKey("connection_google_drive_access_token"),
         "",
     )
 
-    fun googleDriveRefreshToken() = preferenceStore.getString(
+    val googleDriveRefreshToken: Preference<String> = preferenceStore.getString(
         Preference.appStateKey("connection_google_drive_refresh_token"),
         "",
     )
@@ -70,7 +70,7 @@ class SyncPreferences(
     }
 
     fun isSyncEnabled(): Boolean {
-        return syncService().get() != SyncManager.SyncService.NONE.value
+        return syncService.get() != SyncManager.SyncService.NONE.value
     }
 
     fun getSyncSettings(): SyncSettings {
@@ -132,7 +132,7 @@ class SyncPreferences(
     }
 
     // KMK -->
-    fun showSyncingProgressBanner() = preferenceStore.getBoolean(
+    val showSyncingProgressBanner: Preference<Boolean> = preferenceStore.getBoolean(
         Preference.appStateKey("pref_show_syncing_progress_banner_key"),
         true,
     )

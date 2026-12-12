@@ -7,9 +7,6 @@
 # Gradle wrapper
 *.jar binary
 
-# Vendored Maven artifacts - must be stored byte-for-byte, never normalised
-*.aar binary
-
 # Images
 *.webp binary
 *.png binary

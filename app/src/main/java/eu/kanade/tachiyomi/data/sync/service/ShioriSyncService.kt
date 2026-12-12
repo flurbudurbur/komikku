@@ -49,13 +49,13 @@ class ShioriSyncService(
     private val base64Decoder = Base64.getDecoder()
 
     private fun currentRootKey(): RootKey? {
-        val stored = syncPreferences.shioriRootKey().get()
+        val stored = syncPreferences.shioriRootKey.get()
         if (stored.isBlank()) return null
         return RootKey.parse(stored).getOrNull()
     }
 
     override suspend fun doSync(syncData: SyncData): Backup? {
-        val host = syncPreferences.shioriHost().get().trim()
+        val host = syncPreferences.shioriHost.get().trim()
         if (host.isEmpty()) {
             notifier.showSyncError("Shiori host is not configured.")
             return null
@@ -317,7 +317,7 @@ class ShioriSyncService(
      * can be updated.
      */
     suspend fun rekey(localLibrary: SyncData): RekeyResult {
-        val host = syncPreferences.shioriHost().get().trim()
+        val host = syncPreferences.shioriHost.get().trim()
         if (host.isEmpty()) return RekeyResult.Failed("Shiori host is not configured.")
         val oldRootKey = currentRootKey() ?: return RekeyResult.Failed("No existing key to rotate away from.")
         val backup = localLibrary.backup ?: return RekeyResult.Failed("Nothing to push under the new key.")
@@ -357,7 +357,7 @@ class ShioriSyncService(
 
     /** For the settings-screen "Delete remote account" action — not part of [doSync]. */
     suspend fun deleteAccount(): Boolean {
-        val host = syncPreferences.shioriHost().get().trim()
+        val host = syncPreferences.shioriHost.get().trim()
         val rootKey = currentRootKey() ?: return false
         val derived = rootKey.derive()
         return when (val result = apiClient.deleteAccount(host, derived)) {
