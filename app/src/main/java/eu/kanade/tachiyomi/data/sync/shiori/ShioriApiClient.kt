@@ -12,6 +12,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -132,11 +133,32 @@ class ShioriApiClient(
             .build()
     }
 
-    private fun baseUrl(host: String): String {
-        val trimmed = host.trimEnd('/')
-        val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
-        return withScheme
+    // KMK -->
+    private fun baseUrl(host: String): String? = normalizeHost(host)
+
+    private fun invalidHostError(): ShioriError = ShioriError.Network(
+        IllegalArgumentException("Shiori server URL must be a valid https:// URL"),
+    )
+
+    companion object {
+        /**
+         * Validates and normalizes a user-entered Shiori server URL. A bare host
+         * gets `https://` prepended, but cleartext URLs, embedded credentials,
+         * queries and fragments are rejected. Returns the base URL without a
+         * trailing slash, or null when invalid.
+         */
+        fun normalizeHost(host: String): String? {
+            val trimmed = host.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return null
+            val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+            val url = withScheme.toHttpUrlOrNull() ?: return null
+            if (url.scheme != "https") return null
+            if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+            if (url.query != null || url.fragment != null) return null
+            return url.toString().trimEnd('/')
+        }
     }
+    // KMK <--
 
     private fun parseError(response: Response): ShioriError {
         val bodyStr = try {
@@ -155,6 +177,9 @@ class ShioriApiClient(
     /** `POST /v1/account` — create (provisional; idempotent per spec). */
     suspend fun createAccount(host: String, derived: DerivedKeys): CreateAccountResult {
         val path = "/v1/account"
+        // KMK -->
+        val base = baseUrl(host) ?: return CreateAccountResult.Failed(invalidHostError())
+        // KMK <--
         val bodyObj = CreateAccountRequest(
             scheme = 1,
             accountId = derived.accountIdHex,
@@ -163,7 +188,9 @@ class ShioriApiClient(
         val bodyBytes = json.encodeToString(CreateAccountRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
         val headers = signedHeaders(derived, "POST", path, bodyBytes)
         val request = POST(
-            url = baseUrl(host) + path,
+            // KMK -->
+            url = base + path,
+            // KMK <--
             headers = headers,
             body = bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()),
         )
@@ -184,8 +211,16 @@ class ShioriApiClient(
     /** `GET /v1/sync` — pull. Side effect on the server: confirms a provisional account. */
     suspend fun pullSync(host: String, derived: DerivedKeys): PullResult {
         val path = "/v1/sync"
+        // KMK -->
+        val base = baseUrl(host) ?: return PullResult.Failed(invalidHostError())
+        // KMK <--
         val headers = signedHeaders(derived, "GET", path, ByteArray(0))
-        val request = GET(url = baseUrl(host) + path, headers = headers)
+        val request = GET(
+            // KMK -->
+            url = base + path,
+            // KMK <--
+            headers = headers,
+        )
         return try {
             client.newCall(request).await().use { response ->
                 when (response.code) {
@@ -205,11 +240,16 @@ class ShioriApiClient(
     /** `PUT /v1/sync` — push with optimistic concurrency (`parentVersion`, `0` for a first push). */
     suspend fun pushSync(host: String, derived: DerivedKeys, parentVersion: Long, blob: ByteArray): PushResult {
         val path = "/v1/sync"
+        // KMK -->
+        val base = baseUrl(host) ?: return PushResult.Failed(invalidHostError())
+        // KMK <--
         val bodyObj = PushSyncRequest(parentVersion = parentVersion, blob = B64.encode(blob))
         val bodyBytes = json.encodeToString(PushSyncRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
         val headers = signedHeaders(derived, "PUT", path, bodyBytes)
         val request = PUT(
-            url = baseUrl(host) + path,
+            // KMK -->
+            url = base + path,
+            // KMK <--
             headers = headers,
             body = bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()),
         )
@@ -240,8 +280,17 @@ class ShioriApiClient(
      */
     suspend fun deleteAccount(host: String, derived: DerivedKeys): DeleteResult {
         val path = "/v1/account"
+        // KMK -->
+        val base = baseUrl(host) ?: return DeleteResult.Failed(invalidHostError())
+        // KMK <--
         val headers = signedHeaders(derived, "DELETE", path, ByteArray(0))
-        val request = DELETE(url = baseUrl(host) + path, headers = headers, body = ByteArray(0).toRequestBody(null))
+        val request = DELETE(
+            // KMK -->
+            url = base + path,
+            // KMK <--
+            headers = headers,
+            body = ByteArray(0).toRequestBody(null),
+        )
         return try {
             client.newCall(request).await().use { response ->
                 when (response.code) {

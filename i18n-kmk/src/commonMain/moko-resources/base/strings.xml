@@ -137,6 +137,7 @@
     <string name="shiori">Shiori</string>
     <string name="pref_shiori_host">Shiori server URL</string>
     <string name="pref_shiori_host_summ">Enter the address of your self-hosted shiori-rs server</string>
+    <string name="pref_shiori_invalid_host">Enter a valid https:// server URL</string>
     <string name="pref_shiori_root_key">Account key</string>
     <string name="pref_shiori_root_key_summ">Paste an existing key to add this device to an account, or generate a new one below</string>
     <string name="pref_shiori_invalid_key">That key isn\'t valid, check for a typo</string>

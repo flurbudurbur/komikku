@@ -74,6 +74,7 @@ import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
 import eu.kanade.tachiyomi.data.sync.service.ShioriSyncService
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
@@ -887,10 +888,14 @@ object SettingsDataScreen : SearchableSettings {
                 title = stringResource(KMR.strings.pref_shiori_host),
                 subtitle = stringResource(KMR.strings.pref_shiori_host_summ),
                 onValueChanged = { newValue ->
-                    scope.launch {
-                        syncPreferences.shioriHost.set(newValue.trim().trimEnd { it == '/' })
+                    val normalized = if (newValue.isBlank()) "" else ShioriApiClient.normalizeHost(newValue)
+                    if (normalized == null) {
+                        context.toast(KMR.strings.pref_shiori_invalid_host)
+                        false
+                    } else {
+                        scope.launch { syncPreferences.shioriHost.set(normalized) }
+                        true
                     }
-                    true
                 },
             ),
             Preference.PreferenceItem.CustomPreference(
