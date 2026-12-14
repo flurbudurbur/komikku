@@ -44,6 +44,7 @@ class ShioriSyncService(
     // KMK -->
     private val apiClient: ShioriApiClient = ShioriApiClient(
         json = json,
+        networkHelper = Injekt.get(),
         pins = syncPreferences.shioriPins.get(),
     ),
     // KMK <--

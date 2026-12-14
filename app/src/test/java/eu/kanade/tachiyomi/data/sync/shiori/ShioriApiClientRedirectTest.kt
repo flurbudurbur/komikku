@@ -39,7 +39,7 @@ class ShioriApiClientRedirectTest {
                     .build()
             }
             .build()
-        val client = ShioriApiClient(Json, redirectingClient)
+        val client = ShioriApiClient(Json, testNetworkHelper(), client = redirectingClient)
         val derived = RootKey.generate().derive()
         val host = "https://sync.example.com"
 

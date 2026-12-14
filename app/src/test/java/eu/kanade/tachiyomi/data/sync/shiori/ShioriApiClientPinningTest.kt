@@ -32,26 +32,26 @@ class ShioriApiClientPinningTest {
 
     @Test
     fun `client applies pins only to the configured host`() {
-        val pinned = ShioriApiClient(Json, pins = "$pinA\n$pinB").clientFor("https://sync.example.com")
+        val pinned = ShioriApiClient(Json, testNetworkHelper(), pins = "$pinA\n$pinB").clientFor("https://sync.example.com")
             .shouldBeInstanceOf<okhttp3.OkHttpClient>()
 
         pinned.certificatePinner.findMatchingPins("sync.example.com") shouldHaveSize 2
         pinned.certificatePinner.findMatchingPins("other.example.com").shouldBeEmpty()
 
-        val unpinned = ShioriApiClient(Json).clientFor("https://sync.example.com")
+        val unpinned = ShioriApiClient(Json, testNetworkHelper()).clientFor("https://sync.example.com")
             .shouldBeInstanceOf<okhttp3.OkHttpClient>()
         unpinned.certificatePinner.findMatchingPins("sync.example.com").shouldBeEmpty()
     }
 
     @Test
     fun `invalid pin configuration or host fails closed`() {
-        ShioriApiClient(Json, pins = "bad").clientFor("https://sync.example.com") shouldBe null
-        ShioriApiClient(Json, pins = "sha256/$pinA").clientFor("not a url") shouldBe null
+        ShioriApiClient(Json, testNetworkHelper(), pins = "bad").clientFor("https://sync.example.com") shouldBe null
+        ShioriApiClient(Json, testNetworkHelper(), pins = "sha256/$pinA").clientFor("not a url") shouldBe null
     }
 
     @Test
     fun `calls fail closed when the stored pin configuration is invalid`() = runTest {
-        val client = ShioriApiClient(Json, pins = "bad")
+        val client = ShioriApiClient(Json, testNetworkHelper(), pins = "bad")
         val derived = RootKey.generate().derive()
 
         client.createAccount("https://sync.example.com", derived)

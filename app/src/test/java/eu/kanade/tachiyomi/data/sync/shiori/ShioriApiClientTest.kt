@@ -39,7 +39,7 @@ class ShioriApiClientTest {
 
     @Test
     fun `client fails closed on an insecure host without throwing`() = runTest {
-        val client = ShioriApiClient(Json)
+        val client = ShioriApiClient(Json, testNetworkHelper())
         val derived = RootKey.generate().derive()
 
         client.createAccount("http://sync.example.com", derived)

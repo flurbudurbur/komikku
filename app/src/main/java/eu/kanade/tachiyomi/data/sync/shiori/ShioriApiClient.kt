@@ -37,7 +37,8 @@ class ShioriApiClient(
     // checklist). Retrying is [eu.kanade.tachiyomi.data.sync.service.ShioriSyncService]'s
     // job, since only the caller can re-sign.
     // KMK -->
-    private val client: OkHttpClient = defaultHttpClientBuilder().build(),
+    networkHelper: NetworkHelper,
+    private val client: OkHttpClient = defaultHttpClientBuilder(networkHelper).build(),
     private val pins: String = "",
     // KMK <--
 ) {
