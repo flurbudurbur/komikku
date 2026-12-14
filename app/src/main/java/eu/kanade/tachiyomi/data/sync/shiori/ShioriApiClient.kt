@@ -5,12 +5,15 @@ import eu.kanade.tachiyomi.data.sync.shiori.crypto.DerivedKeys
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.ShioriAuth
 import eu.kanade.tachiyomi.network.DELETE
 import eu.kanade.tachiyomi.network.GET
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.POST
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.await
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.CertificatePinner
+import okhttp3.ConnectionSpec
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.security.SecureRandom
+import java.util.Base64
 
 /**
  * Thin client for the shiori-rs v1 API (shiori-rs/docs/04-api.md). Every
@@ -34,22 +38,91 @@ class ShioriApiClient(
     // job, since only the caller can re-sign.
     // KMK -->
     private val client: OkHttpClient = defaultHttpClientBuilder().build(),
+    private val pins: String = "",
     // KMK <--
 ) {
     private val random = SecureRandom()
 
     // KMK -->
     companion object {
+        private const val PIN_PREFIX = "sha256/"
+
         /**
-         * The Shiori client never follows redirects: the request signature covers
-         * the path but not host or scheme, so a 3xx could forward signed headers
-         * and the ciphertext body to another host (or downgrade https to http).
+         * Shiori transport policy: modern TLS only (1.2+ with AEAD ciphers), no
+         * redirect following (the signature covers the path but not host or
+         * scheme, so a 3xx could forward signed headers and the ciphertext body
+         * to another host), no automatic retry of signed requests, and the app's
+         * DNS-over-HTTPS resolver when [networkHelper] is supplied.
          */
-        internal fun defaultHttpClientBuilder(): OkHttpClient.Builder = OkHttpClient.Builder()
-            .retryOnConnectionFailure(false)
-            .followRedirects(false)
-            .followSslRedirects(false)
+        internal fun defaultHttpClientBuilder(networkHelper: NetworkHelper? = null): OkHttpClient.Builder {
+            val builder = networkHelper?.dohClientBuilder() ?: OkHttpClient.Builder()
+            return builder
+                .retryOnConnectionFailure(false)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+        }
+
+        /**
+         * Validates and normalizes one or more SPKI pins separated by newlines,
+         * whitespace or commas. Accepts `sha256/<base64>` or a bare base64
+         * SHA-256 hash. Returns a newline-separated normalized list, an empty
+         * string when no pins are configured, or null when any pin is invalid.
+         */
+        fun normalizePins(raw: String): String? {
+            val tokens = raw.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return ""
+            val normalized = tokens.map { token ->
+                val value = token.removePrefix(PIN_PREFIX)
+                if (value.isEmpty()) return null
+                val decoded = try {
+                    Base64.getDecoder().decode(value)
+                } catch (_: IllegalArgumentException) {
+                    return null
+                }
+                if (decoded.size != 32) return null
+                PIN_PREFIX + value
+            }
+            return normalized.joinToString("\n")
+        }
+
+        /**
+         * Validates and normalizes a user-entered Shiori server URL. A bare host
+         * gets `https://` prepended, but cleartext URLs, embedded credentials,
+         * queries and fragments are rejected. Returns the base URL without a
+         * trailing slash, or null when invalid.
+         */
+        fun normalizeHost(host: String): String? {
+            val trimmed = host.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return null
+            val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+            val url = withScheme.toHttpUrlOrNull() ?: return null
+            if (url.scheme != "https") return null
+            if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+            if (url.query != null || url.fragment != null) return null
+            return url.toString().trimEnd('/')
+        }
     }
+
+    /**
+     * Returns the client for [host], with the configured SPKI pins applied to
+     * that host's certificate chain. Null when the pin configuration or host is
+     * invalid, so callers fail closed.
+     */
+    internal fun clientFor(host: String): OkHttpClient? {
+        val normalized = normalizePins(pins) ?: return null
+        val base = baseUrl(host) ?: return null
+        if (normalized.isEmpty()) return client
+        val hostname = base.toHttpUrlOrNull()?.host ?: return null
+        val pinner = CertificatePinner.Builder().apply {
+            normalized.lines().forEach { add(hostname, it) }
+        }.build()
+        return client.newBuilder().certificatePinner(pinner).build()
+    }
+
+    private fun invalidPinError(): ShioriError = ShioriError.Network(
+        IllegalArgumentException("Shiori TLS pin configuration is invalid"),
+    )
     // KMK <--
 
     // --- wire types (docs/04-api.md) ---
@@ -155,25 +228,6 @@ class ShioriApiClient(
     private fun invalidHostError(): ShioriError = ShioriError.Network(
         IllegalArgumentException("Shiori server URL must be a valid https:// URL"),
     )
-
-    companion object {
-        /**
-         * Validates and normalizes a user-entered Shiori server URL. A bare host
-         * gets `https://` prepended, but cleartext URLs, embedded credentials,
-         * queries and fragments are rejected. Returns the base URL without a
-         * trailing slash, or null when invalid.
-         */
-        fun normalizeHost(host: String): String? {
-            val trimmed = host.trim().trimEnd('/')
-            if (trimmed.isEmpty()) return null
-            val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
-            val url = withScheme.toHttpUrlOrNull() ?: return null
-            if (url.scheme != "https") return null
-            if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
-            if (url.query != null || url.fragment != null) return null
-            return url.toString().trimEnd('/')
-        }
-    }
     // KMK <--
 
     private fun parseError(response: Response): ShioriError {
@@ -195,6 +249,7 @@ class ShioriApiClient(
         val path = "/v1/account"
         // KMK -->
         val base = baseUrl(host) ?: return CreateAccountResult.Failed(invalidHostError())
+        val callClient = clientFor(host) ?: return CreateAccountResult.Failed(invalidPinError())
         // KMK <--
         val bodyObj = CreateAccountRequest(
             scheme = 1,
@@ -211,7 +266,9 @@ class ShioriApiClient(
             body = bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()),
         )
         return try {
-            client.newCall(request).await().use { response ->
+            // KMK -->
+            callClient.newCall(request).await().use { response ->
+                // KMK <--
                 if (response.code == 201) {
                     val parsed = json.decodeFromString(CreateAccountResponse.serializer(), response.body.string())
                     CreateAccountResult.Ok(parsed.expiresAt)
@@ -229,6 +286,7 @@ class ShioriApiClient(
         val path = "/v1/sync"
         // KMK -->
         val base = baseUrl(host) ?: return PullResult.Failed(invalidHostError())
+        val callClient = clientFor(host) ?: return PullResult.Failed(invalidPinError())
         // KMK <--
         val headers = signedHeaders(derived, "GET", path, ByteArray(0))
         val request = GET(
@@ -238,7 +296,9 @@ class ShioriApiClient(
             headers = headers,
         )
         return try {
-            client.newCall(request).await().use { response ->
+            // KMK -->
+            callClient.newCall(request).await().use { response ->
+                // KMK <--
                 when (response.code) {
                     200 -> {
                         val parsed = json.decodeFromString(SyncBlobResponse.serializer(), response.body.string())
@@ -258,6 +318,7 @@ class ShioriApiClient(
         val path = "/v1/sync"
         // KMK -->
         val base = baseUrl(host) ?: return PushResult.Failed(invalidHostError())
+        val callClient = clientFor(host) ?: return PushResult.Failed(invalidPinError())
         // KMK <--
         val bodyObj = PushSyncRequest(parentVersion = parentVersion, blob = B64.encode(blob))
         val bodyBytes = json.encodeToString(PushSyncRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
@@ -270,7 +331,9 @@ class ShioriApiClient(
             body = bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()),
         )
         return try {
-            client.newCall(request).await().use { response ->
+            // KMK -->
+            callClient.newCall(request).await().use { response ->
+                // KMK <--
                 when (response.code) {
                     200 -> {
                         val parsed = json.decodeFromString(PushSyncResponse.serializer(), response.body.string())
@@ -298,6 +361,7 @@ class ShioriApiClient(
         val path = "/v1/account"
         // KMK -->
         val base = baseUrl(host) ?: return DeleteResult.Failed(invalidHostError())
+        val callClient = clientFor(host) ?: return DeleteResult.Failed(invalidPinError())
         // KMK <--
         val headers = signedHeaders(derived, "DELETE", path, ByteArray(0))
         val request = DELETE(
@@ -308,7 +372,9 @@ class ShioriApiClient(
             body = ByteArray(0).toRequestBody(null),
         )
         return try {
-            client.newCall(request).await().use { response ->
+            // KMK -->
+            callClient.newCall(request).await().use { response ->
+                // KMK <--
                 when (response.code) {
                     204, 401 -> DeleteResult.Ok
                     else -> DeleteResult.Failed(parseError(response))

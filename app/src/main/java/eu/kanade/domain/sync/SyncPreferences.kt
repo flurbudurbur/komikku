@@ -28,6 +28,7 @@ class SyncPreferences(
     // Shiori: host has no default (there's no public instance — self-hosted only),
     // root key is the canonical 32-char Crockford base32 string (blank = unconfigured).
     val shioriHost: Preference<String> = preferenceStore.getString("connection_shiori_host", "")
+    val shioriPins: Preference<String> = preferenceStore.getString("connection_shiori_pins", "")
     val shioriRootKey: Preference<String> = preferenceStore.getString("connection_shiori_root_key", "")
 
     // Rollback-detection + three-way merge state (shiori-rs docs/06-client.md), scoped

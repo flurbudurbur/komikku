@@ -41,7 +41,12 @@ class ShioriSyncService(
     syncPreferences: SyncPreferences,
     private val notifier: SyncNotifier,
     private val protoBuf: ProtoBuf = Injekt.get(),
-    private val apiClient: ShioriApiClient = ShioriApiClient(json),
+    // KMK -->
+    private val apiClient: ShioriApiClient = ShioriApiClient(
+        json = json,
+        pins = syncPreferences.shioriPins.get(),
+    ),
+    // KMK <--
 ) : SyncService(context, json, syncPreferences) {
 
     private val random = SecureRandom()

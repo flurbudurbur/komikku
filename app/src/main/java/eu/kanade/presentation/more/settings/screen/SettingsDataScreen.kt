@@ -898,6 +898,21 @@ object SettingsDataScreen : SearchableSettings {
                     }
                 },
             ),
+            Preference.PreferenceItem.EditTextPreference(
+                preference = syncPreferences.shioriPins,
+                title = stringResource(KMR.strings.pref_shiori_pins),
+                subtitle = stringResource(KMR.strings.pref_shiori_pins_summ),
+                onValueChanged = { newValue ->
+                    val normalized = ShioriApiClient.normalizePins(newValue)
+                    if (normalized == null) {
+                        context.toast(KMR.strings.pref_shiori_invalid_pins)
+                        false
+                    } else {
+                        scope.launch { syncPreferences.shioriPins.set(normalized) }
+                        true
+                    }
+                },
+            ),
             Preference.PreferenceItem.CustomPreference(
                 title = stringResource(KMR.strings.pref_shiori_root_key),
             ) {
