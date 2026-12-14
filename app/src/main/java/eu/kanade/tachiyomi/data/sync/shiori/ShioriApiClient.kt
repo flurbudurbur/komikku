@@ -32,9 +32,25 @@ class ShioriApiClient(
     // which trips the server's nonce replay check (docs/06-client.md's client
     // checklist). Retrying is [eu.kanade.tachiyomi.data.sync.service.ShioriSyncService]'s
     // job, since only the caller can re-sign.
-    private val client: OkHttpClient = OkHttpClient.Builder().retryOnConnectionFailure(false).build(),
+    // KMK -->
+    private val client: OkHttpClient = defaultHttpClientBuilder().build(),
+    // KMK <--
 ) {
     private val random = SecureRandom()
+
+    // KMK -->
+    companion object {
+        /**
+         * The Shiori client never follows redirects: the request signature covers
+         * the path but not host or scheme, so a 3xx could forward signed headers
+         * and the ciphertext body to another host (or downgrade https to http).
+         */
+        internal fun defaultHttpClientBuilder(): OkHttpClient.Builder = OkHttpClient.Builder()
+            .retryOnConnectionFailure(false)
+            .followRedirects(false)
+            .followSslRedirects(false)
+    }
+    // KMK <--
 
     // --- wire types (docs/04-api.md) ---
 
