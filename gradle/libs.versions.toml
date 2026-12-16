@@ -28,6 +28,9 @@ androidx-viewPager = "1.1.0"
 androidx-webkit = "1.16.0"
 androidx-work = "2.11.2"
 archive = "1.1.6"
+# KMK -->
+aircompressor = "2.0.3"
+# KMK <--
 bouncycastle = "1.85"
 coil = "3.5.0"
 composeColorPicker = "1.2.0"
@@ -122,6 +125,9 @@ androidx-viewPager = { module = "androidx.viewpager:viewpager", version.ref = "a
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "androidx-webkit" }
 androidx-work = { module = "androidx.work:work-runtime", version.ref = "androidx-work" }
 archive = { module = "me.zhanghai.android.libarchive:library", version.ref = "archive" }
+# KMK -->
+aircompressor = { module = "io.airlift:aircompressor", version.ref = "aircompressor" }
+# KMK <--
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }

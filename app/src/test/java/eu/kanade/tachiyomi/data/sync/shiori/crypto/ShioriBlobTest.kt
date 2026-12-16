@@ -2,6 +2,10 @@ package eu.kanade.tachiyomi.data.sync.shiori.crypto
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.security.SecureRandom
@@ -9,15 +13,40 @@ import java.security.SecureRandom
 /**
  * Mirrors shiori-core's own `blob.rs` test suite for the
  * compress -> pad -> encrypt pipeline (PLAN.md item 1). Round-trip and
- * property tests only — no fixed ciphertext vector is committed upstream
- * (nonces are random per encryption by design), so cross-implementation
- * confidence for the AEAD layer itself comes from [XChaChaTest]'s draft
- * vector; this file locks down the blob framing built on top of it.
+ * property tests plus the committed v2 interop fixture
+ * (`src/test/resources/shiori/v2.json`, generated from shiori's v2 branch)
+ * cover both directions of zstd and AEAD interop.
  */
+// KMK -->
 class ShioriBlobTest {
 
     private fun randomKey() = ByteArray(32).also { SecureRandom().nextBytes(it) }
     private fun randomNonce() = ByteArray(24).also { SecureRandom().nextBytes(it) }
+
+    private fun hexToBytes(hex: String): ByteArray {
+        require(hex.length % 2 == 0)
+        return ByteArray(hex.length / 2) { i ->
+            hex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+    }
+
+    private fun sealV1(dataKey: ByteArray, nonce: ByteArray, plaintext: ByteArray, legacyPadding: Boolean = false): ByteArray {
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZLIB)
+        val padded = if (legacyPadding) {
+            val out = ByteArray(ShioriBlob.PAD_BOUNDARY)
+            java.nio.ByteBuffer.wrap(out, 0, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(compressed.size)
+            compressed.copyInto(out, 4)
+            out
+        } else {
+            ShioriBlob.pad(compressed)
+        }
+        val header = ByteArray(ShioriBlob.HEADER_LEN_V1)
+        "SHR1".toByteArray(Charsets.US_ASCII).copyInto(header, 0)
+        header[4] = ShioriBlob.FORMAT_V1
+        header[5] = ShioriBlob.SUITE_XCHACHA20POLY1305
+        nonce.copyInto(header, 6)
+        return header + XChaCha.seal(dataKey, nonce, header, padded)
+    }
 
     @Test
     fun `seal then open round-trips`() {
@@ -35,34 +64,58 @@ class ShioriBlobTest {
     }
 
     @Test
-    fun `padded sizes land on 4KiB boundaries`() {
-        for (len in listOf(0, 1, 100, 4091, 4092, 4096, 4097, 20_000)) {
+    fun `padded sizes follow bucket boundaries`() {
+        for ((len, expectedBoundary) in listOf(
+            0 to 256,
+            1 to 256,
+            251 to 256,
+            252 to 256,
+            253 to 256,
+            4092 to 256,
+            4093 to 512,
+            65_532 to 512,
+            65_533 to 4096,
+            200_000 to 4096,
+        )) {
             val data = ByteArray(len) { 0x42 }
+            val unpaddedLen = 4 + len
+            ShioriBlob.padBoundary(unpaddedLen) shouldBe expectedBoundary
             val padded = ShioriBlob.pad(data)
-            (padded.size % ShioriBlob.PAD_BOUNDARY) shouldBe 0
+            (padded.size % expectedBoundary) shouldBe 0
+            (padded.size >= unpaddedLen) shouldBe true
+            (padded.size - unpaddedLen < expectedBoundary) shouldBe true
             ShioriBlob.unpad(padded) shouldBe data
         }
     }
 
     @Test
-    fun `header is exactly HEADER_LEN bytes and starts with SHR1`() {
+    fun `unpad accepts legacy 4KiB envelope`() {
+        val data = "sealed before adaptive buckets".toByteArray()
+        val padded = ByteArray(ShioriBlob.PAD_BOUNDARY)
+        java.nio.ByteBuffer.wrap(padded, 0, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(data.size)
+        data.copyInto(padded, 4)
+        ShioriBlob.unpad(padded) shouldBe data
+    }
+
+    @Test
+    fun `header is 31 bytes, format 2, zstd codec, and starts with SHR1`() {
         val key = randomKey()
         val nonce = randomNonce()
-        val blob = ShioriBlob.encrypt(key, nonce, ShioriBlob.pad(ShioriBlob.compress("hi".toByteArray())))
-        (blob.size >= ShioriBlob.HEADER_LEN) shouldBe true
+        val blob = ShioriBlob.seal(key, nonce, "hi".toByteArray())
+        (blob.size >= ShioriBlob.HEADER_LEN_V2) shouldBe true
         String(blob.copyOfRange(0, 4), Charsets.US_ASCII) shouldBe "SHR1"
-        blob[4] shouldBe 1 // format v1
-        blob[5] shouldBe 1 // suite XChaCha20-Poly1305
-        blob.copyOfRange(6, ShioriBlob.HEADER_LEN) shouldBe nonce
+        blob[4] shouldBe ShioriBlob.FORMAT_V2
+        blob[5] shouldBe ShioriBlob.SUITE_XCHACHA20POLY1305
+        blob[6] shouldBe ShioriBlob.CODEC_ZSTD
+        blob.copyOfRange(7, ShioriBlob.HEADER_LEN_V2) shouldBe nonce
     }
 
     @Test
     fun `every single-byte header mutation fails decryption`() {
         val key = randomKey()
-        val padded = ShioriBlob.pad(ShioriBlob.compress("hello".toByteArray()))
-        val blob = ShioriBlob.encrypt(key, randomNonce(), padded)
+        val blob = ShioriBlob.seal(key, randomNonce(), "hello".toByteArray())
 
-        for (i in 0 until ShioriBlob.HEADER_LEN) {
+        for (i in 0 until ShioriBlob.HEADER_LEN_V2) {
             for (delta in listOf(1, 0x80, 0xff)) {
                 val mutated = blob.copyOf()
                 mutated[i] = (mutated[i].toInt() xor delta).toByte()
@@ -72,6 +125,66 @@ class ShioriBlobTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `codec byte swap and unknown codec fail`() {
+        val key = randomKey()
+        val blob = ShioriBlob.seal(key, randomNonce(), "codec byte is AAD".toByteArray())
+        blob[6] shouldBe ShioriBlob.CODEC_ZSTD
+
+        val swapped = blob.copyOf()
+        swapped[6] = ShioriBlob.CODEC_ZLIB
+        assertThrows<ShioriBlob.BlobException> { ShioriBlob.decrypt(key, swapped) }
+
+        val unknown = blob.copyOf()
+        unknown[6] = 0x7f
+        val error = assertThrows<ShioriBlob.BlobException> { ShioriBlob.decrypt(key, unknown) }
+        error.message shouldBe "unsupported compression codec 127"
+    }
+
+    @Test
+    fun `v1 blob still opens with implicit zlib`() {
+        val key = randomKey()
+        val plaintext = "a format-1 zlib blob that predates the codec byte".toByteArray()
+        val blob = sealV1(key, randomNonce(), plaintext)
+        blob[4] shouldBe ShioriBlob.FORMAT_V1
+        ShioriBlob.open(key, blob) shouldBe plaintext
+    }
+
+    @Test
+    fun `v1 blob with repetitive data and legacy padding still opens`() {
+        val key = randomKey()
+        val plaintext = ByteArray(50_000) { 'z'.code.toByte() }
+        val blob = sealV1(key, randomNonce(), plaintext, legacyPadding = true)
+        ShioriBlob.open(key, blob) shouldBe plaintext
+    }
+
+    @Test
+    fun `v2 blob with zlib codec round-trips`() {
+        val key = randomKey()
+        val nonce = randomNonce()
+        val plaintext = "explicit codec, not inferred from the format byte".toByteArray()
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZLIB)
+        val padded = ShioriBlob.pad(compressed)
+        val blob = ShioriBlob.encrypt(key, nonce, ShioriBlob.CODEC_ZLIB, padded)
+        blob[4] shouldBe ShioriBlob.FORMAT_V2
+        blob[6] shouldBe ShioriBlob.CODEC_ZLIB
+        ShioriBlob.open(key, blob) shouldBe plaintext
+    }
+
+    @Test
+    fun `v2 small blob lands on small boundary and shrinks repetitive data`() {
+        val key = randomKey()
+        val plaintext = ByteArray(10_000) { 'a'.code.toByte() }
+        val blob = ShioriBlob.seal(key, randomNonce(), plaintext)
+
+        val ciphertextLen = blob.size - ShioriBlob.HEADER_LEN_V2
+        val paddedLen = ciphertextLen - 16
+        (paddedLen % 256) shouldBe 0
+        paddedLen shouldBe 256
+        (paddedLen < plaintext.size) shouldBe true
+        ShioriBlob.open(key, blob) shouldBe plaintext
     }
 
     @Test
@@ -87,7 +200,10 @@ class ShioriBlobTest {
         val key = randomKey()
         val blob = ShioriBlob.seal(key, randomNonce(), "secret".toByteArray())
         assertThrows<ShioriBlob.BlobException> {
-            ShioriBlob.decrypt(key, blob.copyOfRange(0, ShioriBlob.HEADER_LEN - 1))
+            ShioriBlob.decrypt(key, blob.copyOfRange(0, ShioriBlob.HEADER_LEN_V2 - 1))
+        }
+        assertThrows<ShioriBlob.BlobException> {
+            ShioriBlob.decrypt(key, blob.copyOfRange(0, ShioriBlob.HEADER_LEN_V1 - 1))
         }
     }
 
@@ -100,11 +216,11 @@ class ShioriBlobTest {
     }
 
     @Test
-    fun `compression actually shrinks repetitive data`() {
+    fun `zstd compression actually shrinks repetitive data`() {
         val data = ByteArray(10_000) { 'a'.code.toByte() }
-        val compressed = ShioriBlob.compress(data)
+        val compressed = ShioriBlob.compress(data, ShioriBlob.CODEC_ZSTD)
         (compressed.size < data.size / 5) shouldBe true
-        ShioriBlob.decompress(compressed) shouldBe data
+        ShioriBlob.decompress(compressed, ShioriBlob.CODEC_ZSTD) shouldBe data
     }
 
     @Test
@@ -115,4 +231,36 @@ class ShioriBlobTest {
         val b = ShioriBlob.seal(key, randomNonce(), plaintext)
         a shouldNotBe b
     }
+
+    @Test
+    fun `interop fixture from shiori v2 opens and zstd matches both directions`() {
+        val json = Json.parseToJsonElement(
+            javaClass.classLoader!!.getResourceAsStream("shiori/v2.json")!!.bufferedReader().readText(),
+        ).jsonObject
+
+        fun hexField(name: String) = hexToBytes(json[name]!!.jsonPrimitive.content)
+        val key = hexField("data_key_hex")
+        val nonce = hexField("nonce_hex")
+        val line = hexField("plaintext_line_hex")
+        val repeats = json["plaintext_repeats"]!!.jsonPrimitive.int
+        val plaintext = ByteArray(line.size * repeats)
+        for (i in 0 until repeats) line.copyInto(plaintext, i * line.size)
+
+        val rustZstd = hexField("zstd_compressed_hex")
+        val rustBlob = hexField("sealed_blob_hex")
+        val kotlinZstd = hexField("kotlin_zstd_hex")
+
+        ShioriBlob.decompress(rustZstd, ShioriBlob.CODEC_ZSTD) shouldBe plaintext
+        rustBlob[4] shouldBe ShioriBlob.FORMAT_V2
+        rustBlob[6] shouldBe ShioriBlob.CODEC_ZSTD
+        rustBlob.copyOfRange(7, ShioriBlob.HEADER_LEN_V2) shouldBe nonce
+        ShioriBlob.unpad(ShioriBlob.decrypt(key, rustBlob)) shouldBe rustZstd
+        ShioriBlob.open(key, rustBlob) shouldBe plaintext
+
+        // This Kotlin-side frame was checked with shiori's Rust zstd decoder;
+        // matching it keeps aircompressor's level-3 output stable too.
+        ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD) shouldBe kotlinZstd
+        ShioriBlob.decompress(kotlinZstd, ShioriBlob.CODEC_ZSTD) shouldBe plaintext
+    }
 }
+// KMK <--

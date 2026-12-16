@@ -254,6 +254,9 @@ dependencies {
     implementation(libs.okio)
     implementation(libs.conscrypt) // TLS 1.3 support for Android < 10
     implementation(libs.bouncycastle) // Ed25519 / HKDF / ChaCha20-Poly1305 for Shiori sync
+    // KMK -->
+    implementation(libs.aircompressor) // Pure-Java zstd for Shiori sync blobs
+    // KMK <--
 
     // Data serialization (JSON, protobuf, xml)
     implementation(libs.bundles.serialization)
