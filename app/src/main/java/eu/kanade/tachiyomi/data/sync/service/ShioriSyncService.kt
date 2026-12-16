@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriMerge
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriServerUpdatePrompt
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.DerivedKeys
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.ShioriBlob
@@ -378,16 +379,24 @@ class ShioriSyncService(
         }
     }
 
+    // KMK -->
     private fun describe(error: ShioriApiClient.ShioriError): String = when (error) {
         is ShioriApiClient.ShioriError.Network -> "Shiori network error: ${error.cause.message}"
-        is ShioriApiClient.ShioriError.Api -> when (error.code) {
-            "timestamp_out_of_range" -> "Shiori sync failed: this device's clock is out of sync with the server."
-            "unauthorized" -> "Shiori sync failed: key not recognized, or the account expired."
-            "blob_too_large" -> "Shiori sync failed: library data exceeds the server's size limit."
-            "rate_limited" -> "Shiori sync failed: rate limited by the server, try again later."
-            else -> error.message ?: "Shiori sync failed (HTTP ${error.httpCode})"
+        is ShioriApiClient.ShioriError.Protocol -> "Shiori sync failed: ${error.message}"
+        is ShioriApiClient.ShioriError.Api -> if (error.httpCode == 404) {
+            ShioriServerUpdatePrompt.requireUpdate()
+            "Shiori sync failed: the server is outdated. Update the Shiori server to v2 to continue syncing."
+        } else {
+            when (error.code) {
+                "timestamp_out_of_range" -> "Shiori sync failed: this device's clock is out of sync with the server."
+                "unauthorized" -> "Shiori sync failed: key not recognized, or the account expired."
+                "blob_too_large" -> "Shiori sync failed: library data exceeds the server's size limit."
+                "rate_limited" -> "Shiori sync failed: rate limited by the server, try again later."
+                else -> error.message ?: "Shiori sync failed (HTTP ${error.httpCode})"
+            }
         }
     }
+    // KMK <--
 
     companion object {
         private const val MAX_PUSH_ATTEMPTS = 5

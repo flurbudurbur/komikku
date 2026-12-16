@@ -27,7 +27,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -84,6 +87,7 @@ import eu.kanade.tachiyomi.data.connections.discord.DiscordRPCService
 import eu.kanade.tachiyomi.data.download.DownloadCache
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriServerUpdatePrompt
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateJob
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
@@ -241,6 +245,7 @@ class MainActivity : BaseActivity() {
             val restoringProgress by backupRestoreStatus.progress.collectAsState()
             val syncingProgress by syncStatus.progress.collectAsState()
             val updatingProgress by libraryUpdateStatus.progress.collectAsState()
+            val shioriUpdateRequired by ShioriServerUpdatePrompt.show.collectAsState()
             // KMK <--
 
             val isSystemInDarkTheme = isSystemInDarkTheme()
@@ -468,6 +473,20 @@ class MainActivity : BaseActivity() {
             // SY -->
             ConfigureExhDialog(run = runExhConfigureDialog, onRunning = { runExhConfigureDialog = false })
             // SY <--
+            // KMK -->
+            if (shioriUpdateRequired) {
+                AlertDialog(
+                    onDismissRequest = ShioriServerUpdatePrompt::dismiss,
+                    title = { Text(text = stringResource(KMR.strings.shiori_server_update_required_title)) },
+                    text = { Text(text = stringResource(KMR.strings.shiori_server_update_required_message)) },
+                    confirmButton = {
+                        TextButton(onClick = ShioriServerUpdatePrompt::dismiss) {
+                            Text(text = stringResource(MR.strings.action_ok))
+                        }
+                    },
+                )
+            }
+            // KMK <--
         }
 
         val startTime = System.currentTimeMillis()

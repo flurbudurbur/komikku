@@ -170,6 +170,8 @@
     <string name="pref_shiori_rekey_failed">Key rotation failed: %1$s</string>
     <string name="pref_shiori_account_management">Account management</string>
     <string name="pref_shiori_account_management_summ">Reset sync state or permanently delete your account</string>
+    <string name="shiori_server_update_required_title">Shiori server update required</string>
+    <string name="shiori_server_update_required_message">This app requires the Shiori v2 protocol and has no legacy fallback. Update your Shiori server to continue syncing; sync stays disabled until it answers v2 requests.</string>
     <!-- Advanced section -->
     <string name="pref_clean_invalid_downloads">Clean invalid downloads</string>
     <string name="pref_clean_invalid_downloads_summary">Find and remove all downloads, files, folders which are not saved in your library</string>
