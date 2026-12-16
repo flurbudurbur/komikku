@@ -397,6 +397,7 @@ class GetApplicationReleaseTest {
     fun `When parsing versions expect prefixes and debug suffix ignored`() {
         parseReleaseVersion(isPreview = false, versionTag = "v1.14.2") shouldBe listOf(1, 14, 2)
         parseReleaseVersion(isPreview = false, versionTag = "1.14.2-1234") shouldBe listOf(1, 14, 2)
+        parseReleaseVersion(isPreview = false, versionTag = "v1.14.2.3") shouldBe listOf(1, 14, 2, 3)
         parseReleaseVersion(isPreview = true, versionTag = "r1234") shouldBe listOf(1234)
         parseReleaseVersion(isPreview = true, versionTag = "v1.2.3") shouldBe null
         parseReleaseVersion(isPreview = false, versionTag = "nightly") shouldBe null
@@ -404,6 +405,18 @@ class GetApplicationReleaseTest {
         compareReleaseVersions(listOf(1, 2), listOf(1, 2, 0)) shouldBe 0
         (compareReleaseVersions(listOf(1, 10), listOf(1, 9, 9)) > 0) shouldBe true
         (compareReleaseVersions(listOf(1), listOf(1, 0, 1)) < 0) shouldBe true
+        (compareReleaseVersions(listOf(1, 14, 2, 1), listOf(1, 14, 2)) > 0) shouldBe true
+        (compareReleaseVersions(listOf(1, 14, 2, 1), listOf(1, 14, 3)) < 0) shouldBe true
+    }
+
+    @Test
+    fun `When a Shiori change level is newer expect new update`() = runTest {
+        val next = release("v1.14.2.1")
+        coEvery { releaseService.releaseNotes(any()) } returns listOf(next, release("v1.14.2"))
+
+        val result = getApplicationRelease.await(stableArguments("v1.14.2"))
+
+        result shouldBe GetApplicationRelease.Result.NewUpdate(listOf(next).getLatest()!!)
     }
     // KMK <--
 }

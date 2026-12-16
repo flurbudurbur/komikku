@@ -170,6 +170,8 @@ Build types (`applicationIdSuffix`): `debug` (`.dev`), `release`, `releaseTest` 
 
 `preview` is Komikku's Beta channel, and the same build type upstream calls `nightly` (mihon renamed its `preview` to `nightly` in mihonapp/mihon#3760). Komikku keeps the name `preview`: CI and komikku-app/komikku-preview build it with `assemblePreview`, so when picking upstream code, read `nightly` / `isNightlyBuildType` as `preview` / `isPreviewBuildType`.
 
+**Shiori fork versioning:** `versionName` is `<upstream x.y.z>.<s>`, where `s` is the Shiori change level: it starts at 0 when an upstream release is merged and increments for each Shiori change shipped. Release tags match it (`v1.14.2.1`), and `versionCode` goes up with every release.
+
 Gradle `-P` flags (`gradle/build-logic/src/main/kotlin/mihon/gradle/BuildConfig.kt`):
 
 | Flag | Effect |

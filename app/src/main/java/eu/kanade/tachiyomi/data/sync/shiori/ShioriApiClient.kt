@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.CertificatePinner
 import okhttp3.ConnectionSpec
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -24,7 +25,7 @@ import java.security.SecureRandom
 import java.util.Base64
 
 /**
- * Thin client for the shiori-rs v1 API (shiori-rs/docs/04-api.md). Every
+ * Thin client for the shiori v2 API (shiori-rs/docs/04-api.md). Every
  * request is signed via [ShioriAuth]; results are returned as typed sealed
  * classes rather than thrown exceptions so callers can branch on the
  * spec's error codes (`version_conflict`, `blob_too_large`, ...) directly.
@@ -101,8 +102,23 @@ class ShioriApiClient(
             if (url.scheme != "https") return null
             if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
             if (url.query != null || url.fragment != null) return null
+            // KMK -->
+            if (originForUrl(url) == null) return null
+            // KMK <--
             return url.toString().trimEnd('/')
         }
+
+        // KMK -->
+        /**
+         * Origin the signed request is bound to, derived from the URL OkHttp
+         * will send as its `Host` header so the signed authority cannot drift
+         * from the transport's normalization.
+         */
+        internal fun originForUrl(url: HttpUrl): ShioriAuth.Origin? {
+            val host = if (url.host.contains(':')) "[${url.host}]" else url.host
+            return ShioriAuth.Origin.parse(url.scheme, "$host:${url.port}")
+        }
+        // KMK <--
     }
 
     /**
@@ -141,30 +157,6 @@ class ShioriApiClient(
     )
 
     @Serializable
-    private data class SyncBlobResponse(
-        val version: Long,
-        @SerialName("updated_at") val updatedAt: Long,
-        val blob: String,
-    )
-
-    @Serializable
-    private data class PushSyncRequest(
-        @SerialName("parent_version") val parentVersion: Long,
-        val blob: String,
-    )
-
-    @Serializable
-    private data class PushSyncResponse(
-        val version: Long,
-        @SerialName("updated_at") val updatedAt: Long,
-    )
-
-    @Serializable
-    private data class PushConflictBody(
-        val current: SyncBlobResponse? = null,
-    )
-
-    @Serializable
     private data class ErrorEnvelope(
         val error: ErrorBody,
     )
@@ -180,6 +172,9 @@ class ShioriApiClient(
     sealed class ShioriError {
         data class Api(val httpCode: Int, val code: String?, val message: String?) : ShioriError()
         data class Network(val cause: Throwable) : ShioriError()
+        // KMK -->
+        data class Protocol(val message: String) : ShioriError()
+        // KMK <--
     }
 
     sealed class CreateAccountResult {
@@ -208,13 +203,18 @@ class ShioriApiClient(
 
     private fun signedHeaders(
         derived: DerivedKeys,
+        // KMK -->
+        origin: ShioriAuth.Origin,
+        // KMK <--
         method: String,
         path: String,
         body: ByteArray,
     ): Headers {
         val timestamp = System.currentTimeMillis() / 1000
         val nonceB64 = B64.encode(ByteArray(16).also { random.nextBytes(it) })
-        val signature = ShioriAuth.sign(derived.signingKey, method, path, timestamp, nonceB64, body)
+        // KMK -->
+        val signature = ShioriAuth.sign(derived.signingKey, origin, method, path, timestamp, nonceB64, body)
+        // KMK <--
         return Headers.Builder()
             .add("X-Shiori-Account", derived.accountIdHex)
             .add("X-Shiori-Timestamp", timestamp.toString())
@@ -225,6 +225,8 @@ class ShioriApiClient(
 
     // KMK -->
     private fun baseUrl(host: String): String? = normalizeHost(host)
+
+    private fun originForBase(base: String): ShioriAuth.Origin? = base.toHttpUrlOrNull()?.let(::originForUrl)
 
     private fun invalidHostError(): ShioriError = ShioriError.Network(
         IllegalArgumentException("Shiori server URL must be a valid https:// URL"),
@@ -245,11 +247,23 @@ class ShioriApiClient(
         return ShioriError.Api(response.code, parsed?.error?.code, parsed?.error?.message ?: bodyStr.ifBlank { null })
     }
 
-    /** `POST /v1/account` — create (provisional; idempotent per spec). */
+    // KMK -->
+    /** Metadata headers are non-negative decimal integers; anything else is a protocol error. */
+    private fun parseMetadataHeader(response: Response, name: String): Long? {
+        val raw = response.header(name) ?: return null
+        if (raw.isEmpty() || !raw.all { it in '0'..'9' }) return null
+        return raw.toLongOrNull()
+    }
+
+    private fun protocolError(message: String): ShioriError = ShioriError.Protocol(message)
+    // KMK <--
+
+    /** `POST /v2/account` — create (provisional; idempotent per spec). */
     suspend fun createAccount(host: String, derived: DerivedKeys): CreateAccountResult {
-        val path = "/v1/account"
+        val path = "/v2/account"
         // KMK -->
         val base = baseUrl(host) ?: return CreateAccountResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return CreateAccountResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return CreateAccountResult.Failed(invalidPinError())
         // KMK <--
         val bodyObj = CreateAccountRequest(
@@ -258,7 +272,9 @@ class ShioriApiClient(
             publicKey = B64.encode(derived.publicKey.encoded),
         )
         val bodyBytes = json.encodeToString(CreateAccountRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
-        val headers = signedHeaders(derived, "POST", path, bodyBytes)
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "POST", path, bodyBytes)
+        // KMK <--
         val request = POST(
             // KMK -->
             url = base + path,
@@ -282,14 +298,17 @@ class ShioriApiClient(
         }
     }
 
-    /** `GET /v1/sync` — pull. Side effect on the server: confirms a provisional account. */
+    /** `GET /v2/sync` — pull. Side effect on the server: confirms a provisional account. */
     suspend fun pullSync(host: String, derived: DerivedKeys): PullResult {
-        val path = "/v1/sync"
+        val path = "/v2/sync"
         // KMK -->
         val base = baseUrl(host) ?: return PullResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return PullResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return PullResult.Failed(invalidPinError())
         // KMK <--
-        val headers = signedHeaders(derived, "GET", path, ByteArray(0))
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "GET", path, ByteArray(0))
+        // KMK <--
         val request = GET(
             // KMK -->
             url = base + path,
@@ -302,8 +321,16 @@ class ShioriApiClient(
                 // KMK <--
                 when (response.code) {
                     200 -> {
-                        val parsed = json.decodeFromString(SyncBlobResponse.serializer(), response.body.string())
-                        PullResult.Data(parsed.version, parsed.updatedAt, B64.decode(parsed.blob))
+                        // KMK -->
+                        val version = parseMetadataHeader(response, "X-Shiori-Version")
+                        val updatedAt = parseMetadataHeader(response, "X-Shiori-Updated-At")
+                        if (version == null || updatedAt == null) {
+                            return PullResult.Failed(
+                                protocolError("GET /v2/sync response is missing or has an invalid X-Shiori-Version / X-Shiori-Updated-At header"),
+                            )
+                        }
+                        PullResult.Data(version, updatedAt, response.body.bytes())
+                        // KMK <--
                     }
                     204 -> PullResult.Empty
                     else -> PullResult.Failed(parseError(response))
@@ -314,22 +341,27 @@ class ShioriApiClient(
         }
     }
 
-    /** `PUT /v1/sync` — push with optimistic concurrency (`parentVersion`, `0` for a first push). */
+    /** `PUT /v2/sync` — push with optimistic concurrency (`parentVersion`, `0` for a first push). */
     suspend fun pushSync(host: String, derived: DerivedKeys, parentVersion: Long, blob: ByteArray): PushResult {
-        val path = "/v1/sync"
+        val path = "/v2/sync"
         // KMK -->
         val base = baseUrl(host) ?: return PushResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return PushResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return PushResult.Failed(invalidPinError())
+        if (parentVersion < 0) return PushResult.Failed(protocolError("X-Shiori-Parent-Version must be non-negative"))
+        val headers = signedHeaders(derived, origin, "PUT", path, blob)
+            .newBuilder()
+            .add("X-Shiori-Parent-Version", parentVersion.toString())
+            .build()
         // KMK <--
-        val bodyObj = PushSyncRequest(parentVersion = parentVersion, blob = B64.encode(blob))
-        val bodyBytes = json.encodeToString(PushSyncRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
-        val headers = signedHeaders(derived, "PUT", path, bodyBytes)
         val request = PUT(
             // KMK -->
             url = base + path,
             // KMK <--
             headers = headers,
-            body = bodyBytes.toRequestBody("application/json; charset=utf-8".toMediaType()),
+            // KMK -->
+            body = blob.toRequestBody("application/octet-stream".toMediaType()),
+            // KMK <--
         )
         return try {
             // KMK -->
@@ -337,13 +369,42 @@ class ShioriApiClient(
                 // KMK <--
                 when (response.code) {
                     200 -> {
-                        val parsed = json.decodeFromString(PushSyncResponse.serializer(), response.body.string())
-                        PushResult.Ok(parsed.version, parsed.updatedAt)
+                        // KMK -->
+                        val version = parseMetadataHeader(response, "X-Shiori-Version")
+                        val updatedAt = parseMetadataHeader(response, "X-Shiori-Updated-At")
+                        if (version == null || updatedAt == null) {
+                            return PushResult.Failed(
+                                protocolError("PUT /v2/sync response is missing or has an invalid X-Shiori-Version / X-Shiori-Updated-At header"),
+                            )
+                        }
+                        PushResult.Ok(version, updatedAt)
+                        // KMK <--
                     }
                     409 -> {
-                        val parsed = json.decodeFromString(PushConflictBody.serializer(), response.body.string())
-                        val current = parsed.current?.let { RemoteBlob(it.version, it.updatedAt, B64.decode(it.blob)) }
-                        PushResult.Conflict(current)
+                        // KMK -->
+                        val body = response.body.bytes()
+                        val versionHeader = response.header("X-Shiori-Current-Version")
+                        val updatedAtHeader = response.header("X-Shiori-Current-Updated-At")
+                        if (versionHeader == null && updatedAtHeader == null) {
+                            if (body.isEmpty()) {
+                                PushResult.Conflict(null)
+                            } else {
+                                PushResult.Failed(
+                                    protocolError("409 version_conflict carried a blob without X-Shiori-Current-* headers"),
+                                )
+                            }
+                        } else {
+                            val version = parseMetadataHeader(response, "X-Shiori-Current-Version")
+                            val updatedAt = parseMetadataHeader(response, "X-Shiori-Current-Updated-At")
+                            if (version == null || updatedAt == null) {
+                                PushResult.Failed(
+                                    protocolError("409 version_conflict has a missing or invalid X-Shiori-Current-Version / X-Shiori-Current-Updated-At header"),
+                                )
+                            } else {
+                                PushResult.Conflict(RemoteBlob(version, updatedAt, body))
+                            }
+                        }
+                        // KMK <--
                     }
                     else -> PushResult.Failed(parseError(response))
                 }
@@ -354,17 +415,20 @@ class ShioriApiClient(
     }
 
     /**
-     * `DELETE /v1/account` — immediate self-deletion. Per spec, a `401`
+     * `DELETE /v2/account` — immediate self-deletion. Per spec, a `401`
      * here is indistinguishable from "already gone" and is treated as
-     * success — see shiori-rs/docs/04-api.md#delete-v1account--immediate-self-deletion.
+     * success — see shiori-rs/docs/04-api.md#delete-v2account--immediate-self-deletion.
      */
     suspend fun deleteAccount(host: String, derived: DerivedKeys): DeleteResult {
-        val path = "/v1/account"
+        val path = "/v2/account"
         // KMK -->
         val base = baseUrl(host) ?: return DeleteResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return DeleteResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return DeleteResult.Failed(invalidPinError())
         // KMK <--
-        val headers = signedHeaders(derived, "DELETE", path, ByteArray(0))
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "DELETE", path, ByteArray(0))
+        // KMK <--
         val request = DELETE(
             // KMK -->
             url = base + path,

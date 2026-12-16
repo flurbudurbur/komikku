@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriMerge
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriServerUpdatePrompt
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.DerivedKeys
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.ShioriBlob
@@ -75,18 +76,28 @@ class ShioriSyncService(
         val accountKey = derived.accountIdHex
 
         return try {
-            when (val created = apiClient.createAccount(host, derived)) {
-                is ShioriApiClient.CreateAccountResult.Ok -> Unit
-                is ShioriApiClient.CreateAccountResult.Failed -> {
-                    notifier.showSyncError(describe(created.error))
-                    return null
+            val storedVersion = syncPreferences.shioriLastSyncedVersion(accountKey).get()
+            // KMK -->
+            // docs/06-client.md: create once, only when this device holds no
+            // state for the account. Repeating it burns the strict creation
+            // rate limit, and an expired account must surface a 401 honestly
+            // instead of being silently re-created.
+            if (storedVersion == 0L) {
+                when (val created = apiClient.createAccount(host, derived)) {
+                    is ShioriApiClient.CreateAccountResult.Ok -> Unit
+                    is ShioriApiClient.CreateAccountResult.Failed -> {
+                        notifier.showSyncError(describe(created.error))
+                        return null
+                    }
                 }
             }
-
-            val storedVersion = syncPreferences.shioriLastSyncedVersion(accountKey).get()
+            // KMK <--
 
             val pulled = pull(host, derived) ?: return null
-            val (remoteData, pulledVersion) = pulled
+            // KMK -->
+            val remoteData = pulled.data
+            val pulledVersion = pulled.version
+            // KMK <--
 
             if (isRollback(pulledVersion, storedVersion)) {
                 notifyVersionRollback(accountKey, pulledVersion, storedVersion)
@@ -102,6 +113,21 @@ class ShioriSyncService(
 
             val base = loadBase(accountKey)
             val finalSyncData = merge(syncData, remoteData, base)
+
+            // KMK -->
+            // No-op push skip: if merging changed nothing relative to the blob
+            // we just pulled, the byte-identical snapshot is already stored.
+            val mergedBackup = finalSyncData.backup
+            if (pulled.plaintext != null && mergedBackup != null) {
+                val mergedPlaintext = protoBuf.encodeToByteArray(Backup.serializer(), mergedBackup)
+                if (mergedPlaintext.contentEquals(pulled.plaintext)) {
+                    val compressed = ShioriBlob.compress(mergedPlaintext, ShioriBlob.CODEC_ZSTD)
+                    xLogD("Shiori: merged snapshot matches the pulled blob; skipping push (version %d)", pulledVersion)
+                    persistSyncState(accountKey, pulledVersion, compressed)
+                    return mergedBackup
+                }
+            }
+            // KMK <--
 
             pushLoop(host, derived, accountKey, finalSyncData, pulledVersion, storedVersion)
         } catch (e: Exception) {
@@ -134,13 +160,20 @@ class ShioriSyncService(
         }
     }
 
-    private suspend fun pull(host: String, derived: DerivedKeys): Pair<SyncData?, Long>? {
+    // KMK -->
+    private data class Pulled(
+        val data: SyncData?,
+        val version: Long,
+        val plaintext: ByteArray?,
+    )
+
+    private suspend fun pull(host: String, derived: DerivedKeys): Pulled? {
         return when (val result = apiClient.pullSync(host, derived)) {
             is ShioriApiClient.PullResult.Data -> {
-                val backup = decodeBlob(derived, result.blob) ?: return null
-                Pair(SyncData(backup = backup), result.version)
+                val opened = openAndDecodeBlob(derived, result.blob) ?: return null
+                Pulled(SyncData(backup = opened.first), result.version, opened.second)
             }
-            is ShioriApiClient.PullResult.Empty -> Pair(null, 0L)
+            is ShioriApiClient.PullResult.Empty -> Pulled(null, 0L, null)
             is ShioriApiClient.PullResult.Failed -> {
                 notifier.showSyncError(describe(result.error))
                 null
@@ -148,16 +181,20 @@ class ShioriSyncService(
         }
     }
 
-    private fun decodeBlob(derived: DerivedKeys, blob: ByteArray): Backup? {
+    private fun openAndDecodeBlob(derived: DerivedKeys, blob: ByteArray): Pair<Backup, ByteArray>? {
         return try {
             val plaintext = ShioriBlob.open(derived.dataKey, blob)
-            protoBuf.decodeFromByteArray(Backup.serializer(), plaintext)
+            val backup = protoBuf.decodeFromByteArray(Backup.serializer(), plaintext)
+            backup to plaintext
         } catch (e: Exception) {
             xLogE("Shiori: failed to decrypt/decode the remote blob:", e)
             notifier.showSyncError("Failed to decrypt remote data — wrong key, or the data is corrupted.")
             null
         }
     }
+
+    private fun decodeBlob(derived: DerivedKeys, blob: ByteArray): Backup? = openAndDecodeBlob(derived, blob)?.first
+    // KMK <--
 
     /**
      * shiori-rs/docs/06-client.md#rollback-detection: the client persists the
@@ -230,8 +267,9 @@ class ShioriSyncService(
         repeat(MAX_PUSH_ATTEMPTS) {
             val backup = current.backup ?: return current.backup
             val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
+            val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
             val nonce = ByteArray(24).also { random.nextBytes(it) }
-            val blob = ShioriBlob.seal(derived.dataKey, nonce, plaintext)
+            val blob = sealCompressed(derived, nonce, compressed)
 
             when (val result = apiClient.pushSync(host, derived, parentVersion, blob)) {
                 is ShioriApiClient.PushResult.Ok -> {
@@ -242,7 +280,7 @@ class ShioriSyncService(
                         return null
                     }
                     xLogD("Shiori sync completed (version %d)", result.version)
-                    persistSyncState(accountKey, result.version, backup)
+                    persistSyncState(accountKey, result.version, compressed)
                     return backup
                 }
                 is ShioriApiClient.PushResult.Conflict -> {
@@ -272,10 +310,12 @@ class ShioriSyncService(
         return null
     }
 
-    private fun persistSyncState(accountKey: String, version: Long, backup: Backup) {
+    // KMK -->
+    private fun sealCompressed(derived: DerivedKeys, nonce: ByteArray, compressed: ByteArray): ByteArray =
+        ShioriBlob.encrypt(derived.dataKey, nonce, ShioriBlob.CODEC_ZSTD, ShioriBlob.pad(compressed))
+
+    private fun persistSyncState(accountKey: String, version: Long, compressed: ByteArray) {
         syncPreferences.shioriLastSyncedVersion(accountKey).set(version)
-        val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        val compressed = ShioriBlob.compress(plaintext)
         syncPreferences.shioriLastSyncedBase(accountKey).set(base64.encodeToString(compressed))
     }
 
@@ -284,13 +324,23 @@ class ShioriSyncService(
         if (stored.isBlank()) return null
         return try {
             val compressed = base64Decoder.decode(stored)
-            val plaintext = ShioriBlob.decompress(compressed)
+            // New base snapshots use zstd; legacy ones were zlib with no marker.
+            val codec = if (isZstdFrame(compressed)) ShioriBlob.CODEC_ZSTD else ShioriBlob.CODEC_ZLIB
+            val plaintext = ShioriBlob.decompress(compressed, codec)
             protoBuf.decodeFromByteArray(Backup.serializer(), plaintext)
         } catch (e: Exception) {
             xLogE("Shiori: failed to decode the persisted base snapshot, treating as absent:", e)
             null
         }
     }
+
+    private fun isZstdFrame(data: ByteArray): Boolean =
+        data.size >= 4 &&
+            data[0] == 0x28.toByte() &&
+            data[1] == 0xB5.toByte() &&
+            data[2] == 0x2F.toByte() &&
+            data[3] == 0xFD.toByte()
+    // KMK <--
 
     /**
      * For the settings-screen "Reset sync state" action: clears the
@@ -337,10 +387,12 @@ class ShioriSyncService(
         }
 
         val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
         val nonce = ByteArray(24).also { random.nextBytes(it) }
-        val blob = ShioriBlob.seal(newDerived.dataKey, nonce, plaintext)
+        val blob = sealCompressed(newDerived, nonce, compressed)
         when (val pushed = apiClient.pushSync(host, newDerived, 0, blob)) {
-            is ShioriApiClient.PushResult.Ok -> persistSyncState(newDerived.accountIdHex, pushed.version, backup)
+            is ShioriApiClient.PushResult.Ok ->
+                persistSyncState(newDerived.accountIdHex, pushed.version, compressed)
             is ShioriApiClient.PushResult.Conflict -> {
                 return RekeyResult.Failed("New account already had data — this shouldn't happen, aborting re-key.")
             }
@@ -378,16 +430,24 @@ class ShioriSyncService(
         }
     }
 
+    // KMK -->
     private fun describe(error: ShioriApiClient.ShioriError): String = when (error) {
         is ShioriApiClient.ShioriError.Network -> "Shiori network error: ${error.cause.message}"
-        is ShioriApiClient.ShioriError.Api -> when (error.code) {
-            "timestamp_out_of_range" -> "Shiori sync failed: this device's clock is out of sync with the server."
-            "unauthorized" -> "Shiori sync failed: key not recognized, or the account expired."
-            "blob_too_large" -> "Shiori sync failed: library data exceeds the server's size limit."
-            "rate_limited" -> "Shiori sync failed: rate limited by the server, try again later."
-            else -> error.message ?: "Shiori sync failed (HTTP ${error.httpCode})"
+        is ShioriApiClient.ShioriError.Protocol -> "Shiori sync failed: ${error.message}"
+        is ShioriApiClient.ShioriError.Api -> if (error.httpCode == 404) {
+            ShioriServerUpdatePrompt.requireUpdate()
+            "Shiori sync failed: the server is outdated. Update the Shiori server to v2 to continue syncing."
+        } else {
+            when (error.code) {
+                "timestamp_out_of_range" -> "Shiori sync failed: this device's clock is out of sync with the server."
+                "unauthorized" -> "Shiori sync failed: key not recognized, or the account expired."
+                "blob_too_large" -> "Shiori sync failed: library data exceeds the server's size limit."
+                "rate_limited" -> "Shiori sync failed: rate limited by the server, try again later."
+                else -> error.message ?: "Shiori sync failed (HTTP ${error.httpCode})"
+            }
         }
     }
+    // KMK <--
 
     companion object {
         private const val MAX_PUSH_ATTEMPTS = 5
