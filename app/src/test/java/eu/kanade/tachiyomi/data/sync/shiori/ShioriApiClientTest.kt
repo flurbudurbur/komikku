@@ -1,10 +1,12 @@
 package eu.kanade.tachiyomi.data.sync.shiori
 
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
+import eu.kanade.tachiyomi.data.sync.shiori.crypto.ShioriAuth
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.jupiter.api.Test
 
 class ShioriApiClientTest {
@@ -36,6 +38,18 @@ class ShioriApiClientTest {
         ShioriApiClient.normalizeHost("   ") shouldBe null
         ShioriApiClient.normalizeHost("ftp://sync.example.com") shouldBe null
     }
+
+    // KMK -->
+    @Test
+    fun `signed origin matches OkHttp Host normalization`() {
+        ShioriApiClient.originForUrl("https://Sync.Example.com:443/".toHttpUrl()) shouldBe
+            ShioriAuth.Origin("https", "sync.example.com")
+        ShioriApiClient.originForUrl("https://example.com:8443/".toHttpUrl()) shouldBe
+            ShioriAuth.Origin("https", "example.com:8443")
+        ShioriApiClient.originForUrl("https://[0:0:0:0:0:0:0:1]:8443/".toHttpUrl()) shouldBe
+            ShioriAuth.Origin("https", "[::1]:8443")
+    }
+    // KMK <--
 
     @Test
     fun `client fails closed on an insecure host without throwing`() = runTest {

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.CertificatePinner
 import okhttp3.ConnectionSpec
 import okhttp3.Headers
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -101,8 +102,23 @@ class ShioriApiClient(
             if (url.scheme != "https") return null
             if (url.username.isNotEmpty() || url.password.isNotEmpty()) return null
             if (url.query != null || url.fragment != null) return null
+            // KMK -->
+            if (originForUrl(url) == null) return null
+            // KMK <--
             return url.toString().trimEnd('/')
         }
+
+        // KMK -->
+        /**
+         * Origin the signed request is bound to, derived from the URL OkHttp
+         * will send as its `Host` header so the signed authority cannot drift
+         * from the transport's normalization.
+         */
+        internal fun originForUrl(url: HttpUrl): ShioriAuth.Origin? {
+            val host = if (url.host.contains(':')) "[${url.host}]" else url.host
+            return ShioriAuth.Origin.parse(url.scheme, "$host:${url.port}")
+        }
+        // KMK <--
     }
 
     /**
@@ -208,13 +224,18 @@ class ShioriApiClient(
 
     private fun signedHeaders(
         derived: DerivedKeys,
+        // KMK -->
+        origin: ShioriAuth.Origin,
+        // KMK <--
         method: String,
         path: String,
         body: ByteArray,
     ): Headers {
         val timestamp = System.currentTimeMillis() / 1000
         val nonceB64 = B64.encode(ByteArray(16).also { random.nextBytes(it) })
-        val signature = ShioriAuth.sign(derived.signingKey, method, path, timestamp, nonceB64, body)
+        // KMK -->
+        val signature = ShioriAuth.sign(derived.signingKey, origin, method, path, timestamp, nonceB64, body)
+        // KMK <--
         return Headers.Builder()
             .add("X-Shiori-Account", derived.accountIdHex)
             .add("X-Shiori-Timestamp", timestamp.toString())
@@ -225,6 +246,8 @@ class ShioriApiClient(
 
     // KMK -->
     private fun baseUrl(host: String): String? = normalizeHost(host)
+
+    private fun originForBase(base: String): ShioriAuth.Origin? = base.toHttpUrlOrNull()?.let(::originForUrl)
 
     private fun invalidHostError(): ShioriError = ShioriError.Network(
         IllegalArgumentException("Shiori server URL must be a valid https:// URL"),
@@ -250,6 +273,7 @@ class ShioriApiClient(
         val path = "/v1/account"
         // KMK -->
         val base = baseUrl(host) ?: return CreateAccountResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return CreateAccountResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return CreateAccountResult.Failed(invalidPinError())
         // KMK <--
         val bodyObj = CreateAccountRequest(
@@ -258,7 +282,9 @@ class ShioriApiClient(
             publicKey = B64.encode(derived.publicKey.encoded),
         )
         val bodyBytes = json.encodeToString(CreateAccountRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
-        val headers = signedHeaders(derived, "POST", path, bodyBytes)
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "POST", path, bodyBytes)
+        // KMK <--
         val request = POST(
             // KMK -->
             url = base + path,
@@ -287,9 +313,12 @@ class ShioriApiClient(
         val path = "/v1/sync"
         // KMK -->
         val base = baseUrl(host) ?: return PullResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return PullResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return PullResult.Failed(invalidPinError())
         // KMK <--
-        val headers = signedHeaders(derived, "GET", path, ByteArray(0))
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "GET", path, ByteArray(0))
+        // KMK <--
         val request = GET(
             // KMK -->
             url = base + path,
@@ -319,11 +348,14 @@ class ShioriApiClient(
         val path = "/v1/sync"
         // KMK -->
         val base = baseUrl(host) ?: return PushResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return PushResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return PushResult.Failed(invalidPinError())
         // KMK <--
         val bodyObj = PushSyncRequest(parentVersion = parentVersion, blob = B64.encode(blob))
         val bodyBytes = json.encodeToString(PushSyncRequest.serializer(), bodyObj).toByteArray(Charsets.UTF_8)
-        val headers = signedHeaders(derived, "PUT", path, bodyBytes)
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "PUT", path, bodyBytes)
+        // KMK <--
         val request = PUT(
             // KMK -->
             url = base + path,
@@ -362,9 +394,12 @@ class ShioriApiClient(
         val path = "/v1/account"
         // KMK -->
         val base = baseUrl(host) ?: return DeleteResult.Failed(invalidHostError())
+        val origin = originForBase(base) ?: return DeleteResult.Failed(invalidHostError())
         val callClient = clientFor(host) ?: return DeleteResult.Failed(invalidPinError())
         // KMK <--
-        val headers = signedHeaders(derived, "DELETE", path, ByteArray(0))
+        // KMK -->
+        val headers = signedHeaders(derived, origin, "DELETE", path, ByteArray(0))
+        // KMK <--
         val request = DELETE(
             // KMK -->
             url = base + path,
