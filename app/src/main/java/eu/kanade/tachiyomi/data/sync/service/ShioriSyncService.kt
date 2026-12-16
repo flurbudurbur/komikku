@@ -121,8 +121,9 @@ class ShioriSyncService(
             if (pulled.plaintext != null && mergedBackup != null) {
                 val mergedPlaintext = protoBuf.encodeToByteArray(Backup.serializer(), mergedBackup)
                 if (mergedPlaintext.contentEquals(pulled.plaintext)) {
+                    val compressed = ShioriBlob.compress(mergedPlaintext, ShioriBlob.CODEC_ZSTD)
                     xLogD("Shiori: merged snapshot matches the pulled blob; skipping push (version %d)", pulledVersion)
-                    persistSyncState(accountKey, pulledVersion, mergedBackup)
+                    persistSyncState(accountKey, pulledVersion, compressed)
                     return mergedBackup
                 }
             }
@@ -266,8 +267,9 @@ class ShioriSyncService(
         repeat(MAX_PUSH_ATTEMPTS) {
             val backup = current.backup ?: return current.backup
             val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
+            val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
             val nonce = ByteArray(24).also { random.nextBytes(it) }
-            val blob = ShioriBlob.seal(derived.dataKey, nonce, plaintext)
+            val blob = sealCompressed(derived, nonce, compressed)
 
             when (val result = apiClient.pushSync(host, derived, parentVersion, blob)) {
                 is ShioriApiClient.PushResult.Ok -> {
@@ -278,7 +280,7 @@ class ShioriSyncService(
                         return null
                     }
                     xLogD("Shiori sync completed (version %d)", result.version)
-                    persistSyncState(accountKey, result.version, backup)
+                    persistSyncState(accountKey, result.version, compressed)
                     return backup
                 }
                 is ShioriApiClient.PushResult.Conflict -> {
@@ -308,10 +310,12 @@ class ShioriSyncService(
         return null
     }
 
-    private fun persistSyncState(accountKey: String, version: Long, backup: Backup) {
+    // KMK -->
+    private fun sealCompressed(derived: DerivedKeys, nonce: ByteArray, compressed: ByteArray): ByteArray =
+        ShioriBlob.encrypt(derived.dataKey, nonce, ShioriBlob.CODEC_ZSTD, ShioriBlob.pad(compressed))
+
+    private fun persistSyncState(accountKey: String, version: Long, compressed: ByteArray) {
         syncPreferences.shioriLastSyncedVersion(accountKey).set(version)
-        val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        val compressed = ShioriBlob.compress(plaintext)
         syncPreferences.shioriLastSyncedBase(accountKey).set(base64.encodeToString(compressed))
     }
 
@@ -320,13 +324,23 @@ class ShioriSyncService(
         if (stored.isBlank()) return null
         return try {
             val compressed = base64Decoder.decode(stored)
-            val plaintext = ShioriBlob.decompress(compressed)
+            // New base snapshots use zstd; legacy ones were zlib with no marker.
+            val codec = if (isZstdFrame(compressed)) ShioriBlob.CODEC_ZSTD else ShioriBlob.CODEC_ZLIB
+            val plaintext = ShioriBlob.decompress(compressed, codec)
             protoBuf.decodeFromByteArray(Backup.serializer(), plaintext)
         } catch (e: Exception) {
             xLogE("Shiori: failed to decode the persisted base snapshot, treating as absent:", e)
             null
         }
     }
+
+    private fun isZstdFrame(data: ByteArray): Boolean =
+        data.size >= 4 &&
+            data[0] == 0x28.toByte() &&
+            data[1] == 0xB5.toByte() &&
+            data[2] == 0x2F.toByte() &&
+            data[3] == 0xFD.toByte()
+    // KMK <--
 
     /**
      * For the settings-screen "Reset sync state" action: clears the
@@ -373,10 +387,12 @@ class ShioriSyncService(
         }
 
         val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
         val nonce = ByteArray(24).also { random.nextBytes(it) }
-        val blob = ShioriBlob.seal(newDerived.dataKey, nonce, plaintext)
+        val blob = sealCompressed(newDerived, nonce, compressed)
         when (val pushed = apiClient.pushSync(host, newDerived, 0, blob)) {
-            is ShioriApiClient.PushResult.Ok -> persistSyncState(newDerived.accountIdHex, pushed.version, backup)
+            is ShioriApiClient.PushResult.Ok ->
+                persistSyncState(newDerived.accountIdHex, pushed.version, compressed)
             is ShioriApiClient.PushResult.Conflict -> {
                 return RekeyResult.Failed("New account already had data — this shouldn't happen, aborting re-key.")
             }

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync.service
 import android.util.Log
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.sync.SyncNotifier
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriServerUpdatePrompt
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
+import java.util.Base64
 
 class ShioriSyncServiceTest {
 
@@ -92,6 +94,15 @@ class ShioriSyncServiceTest {
         return backup to ShioriBlob.seal(derived.dataKey, ByteArray(24) { 1 }, plaintext)
     }
 
+    private fun storedBaseBytes(pref: MemoryPreference<String>): ByteArray =
+        Base64.getDecoder().decode(pref.value)
+
+    private fun assertStoredBaseIsZstdOf(pref: MemoryPreference<String>, backup: Backup) {
+        val compressed = storedBaseBytes(pref)
+        ShioriBlob.decompress(compressed, ShioriBlob.CODEC_ZSTD) shouldBe
+            ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+    }
+
     @Test
     fun `second sync skips account creation and no-op push`() = runTest {
         val (backup, blob) = sealedEmptyBackup()
@@ -106,6 +117,7 @@ class ShioriSyncServiceTest {
         coVerify(exactly = 0) { h.apiClient.createAccount(any(), any()) }
         coVerify(exactly = 0) { h.apiClient.pushSync(any(), any(), any(), any()) }
         h.versionPref.value shouldBe 5L
+        assertStoredBaseIsZstdOf(h.basePref, backup)
     }
 
     @Test
@@ -122,6 +134,34 @@ class ShioriSyncServiceTest {
         coVerify(exactly = 1) { h.apiClient.createAccount(host, any()) }
         coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, any()) }
         h.versionPref.value shouldBe 1L
+        assertStoredBaseIsZstdOf(h.basePref, backup)
+    }
+
+    @Test
+    fun `legacy zlib base snapshot still feeds the three-way merge and is rewritten as zstd`() = runTest {
+        val manga = BackupManga(source = 1, url = "/manga/1", title = "Manga").apply {
+            favorite = true
+            version = 1
+            favoriteModifiedAt = 100
+        }
+        val remoteBackup = Backup(backupManga = listOf(manga))
+        val remotePlaintext = ProtoBuf.encodeToByteArray(Backup.serializer(), remoteBackup)
+        val remoteBlob = ShioriBlob.seal(derived.dataKey, ByteArray(24) { 2 }, remotePlaintext)
+        val legacyBase = Base64.getEncoder().encodeToString(
+            ShioriBlob.compress(remotePlaintext, ShioriBlob.CODEC_ZLIB),
+        )
+        val localBackup = Backup(backupManga = emptyList())
+        val h = Harness(storedVersion = 3, storedBase = legacyBase)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Data(3, 100L, remoteBlob)
+        coEvery { h.apiClient.pushSync(host, any(), 3L, any()) } returns ShioriApiClient.PushResult.Ok(4, 101L)
+
+        val result = h.service.doSync(SyncData(deviceId = "device", backup = localBackup))
+
+        result shouldBe localBackup
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 3L, any()) }
+        h.versionPref.value shouldBe 4L
+        assertStoredBaseIsZstdOf(h.basePref, localBackup)
     }
 
     @Test
