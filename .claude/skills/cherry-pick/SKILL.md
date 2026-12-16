@@ -292,7 +292,9 @@ found that is ours. Change only what this list covers:
   - A tag: raise `versionCode` by one in the same pick (the line is Komikku's own, so no KMK markers) and use the new
     number, as `2394ec3594` (Add installation id for feature flags) raised 81 to 82 after v1.14.1.
   - Drop upstream's own `versionCode` / `versionName` change in either case. Mihon's `7f` in
-    `TrustExtensionRepositoryMigration` is `67f` here.
+    `TrustExtensionRepositoryMigration` is `67f` here. On an upstream `x.y.z` release the fork's
+    `versionName` is `<x.y.z>.0` (see AGENTS.md "Shiori fork versioning"): take upstream's new
+    `x.y.z` and append the Shiori change level, which resets to 0 for a new base.
   - Keep `Migration.ALWAYS` as it is. Such a migration still runs only when `versionCode` goes up
     (`MigrationStrategyFactory` returns `NoopMigrationStrategy` for `old >= new`), so the raise rule above applies to
     it too: `2394ec3594` adds `InstallationIdMigration` with `Migration.ALWAYS`.

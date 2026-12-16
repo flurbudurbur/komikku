@@ -30,8 +30,8 @@ android {
     defaultConfig {
         applicationId = "gg.shiori.komikku"
 
-        versionCode = 82
-        versionName = "1.14.2"
+        versionCode = 83
+        versionName = "1.14.2.1"
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")

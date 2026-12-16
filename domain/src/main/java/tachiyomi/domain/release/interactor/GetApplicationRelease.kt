@@ -121,8 +121,9 @@ internal fun List<Release>.getLatest(): Release? {
  *
  * Preview (beta) builds: releases in "komikku-app/komikku-preview" repo, tagged like "r1234".
  *
- * Release (stable) builds: releases in "komikku-app/komikku" repo, tagged like "v0.1.2". A suffix
- * after "-" (like the commit count of debug builds, "0.1.2-1234") is ignored.
+ * Release (stable) builds: releases in "komikku-app/komikku" repo, tagged like "v0.1.2". The
+ * Shiori fork's fourth component (change level, "v1.14.2.1") is parsed like any other number. A
+ * suffix after "-" (like the commit count of debug builds, "0.1.2-1234") is ignored.
  */
 internal fun parseReleaseVersion(isPreview: Boolean, versionTag: String): List<Int>? {
     return if (isPreview) {

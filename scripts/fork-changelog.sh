@@ -10,8 +10,8 @@
 # The base is taken from TAGS instead. Resolution order:
 #   1. an explicit argument           scripts/fork-changelog.sh v1.14.1
 #   2. $CHANGELOG_BASE (CI feeds vars.CHANGELOG_BASE here — the bootstrap escape)
-#   3. the newest fork release tag (a v* tag that is not purely numeric), other than
-#      the ref being released
+#   3. the newest fork release tag (a v* tag that is not upstream's v<major>.<minor>.<patch>),
+#      other than the ref being released
 #   4. failing that, the newest v* tag other than the ref being released
 #   5. otherwise error, rather than silently generating a changelog for all history
 #
@@ -39,15 +39,15 @@ current="${GITHUB_REF_NAME:-}"
 # creation date rather than by version: git's version sort ranks "v1.14.1s" above
 # "v1.14.1s2" (an extra component does not count as newer), so it would pick the
 # older release as the base once two fork tags exist. With --fork, only tags that
-# are not purely numeric count — upstream's are always v<major>.<minor>.<patch>, so
-# anything else (v1.14.1s, v1.14.1s2, …) is ours. Matching on "not purely numeric"
-# rather than on the marker letter keeps working if the marker ever changes.
+# are not upstream's count. Upstream's release tags are always v<major>.<minor>.<patch>;
+# the fork's are v1.14.2s and v1.14.2.1 (the Shiori change level is a fourth component),
+# so anything else under v* is ours.
 newest_tag() {
     local pattern="$1" fork="${2:-}" tag
     while read -r tag; do
         [ -n "$tag" ] || continue
         [ "$tag" = "$current" ] && continue
-        [ -n "$fork" ] && [[ "$tag" =~ ^v[0-9]+(\.[0-9]+)*$ ]] && continue
+        [ -n "$fork" ] && [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && continue
         printf '%s' "$tag"
         return 0
     done < <(git for-each-ref --format='%(refname:short)' --sort=-creatordate "refs/tags/$pattern")
