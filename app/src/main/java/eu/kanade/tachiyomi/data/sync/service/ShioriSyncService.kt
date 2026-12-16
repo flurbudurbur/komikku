@@ -76,18 +76,28 @@ class ShioriSyncService(
         val accountKey = derived.accountIdHex
 
         return try {
-            when (val created = apiClient.createAccount(host, derived)) {
-                is ShioriApiClient.CreateAccountResult.Ok -> Unit
-                is ShioriApiClient.CreateAccountResult.Failed -> {
-                    notifier.showSyncError(describe(created.error))
-                    return null
+            val storedVersion = syncPreferences.shioriLastSyncedVersion(accountKey).get()
+            // KMK -->
+            // docs/06-client.md: create once, only when this device holds no
+            // state for the account. Repeating it burns the strict creation
+            // rate limit, and an expired account must surface a 401 honestly
+            // instead of being silently re-created.
+            if (storedVersion == 0L) {
+                when (val created = apiClient.createAccount(host, derived)) {
+                    is ShioriApiClient.CreateAccountResult.Ok -> Unit
+                    is ShioriApiClient.CreateAccountResult.Failed -> {
+                        notifier.showSyncError(describe(created.error))
+                        return null
+                    }
                 }
             }
-
-            val storedVersion = syncPreferences.shioriLastSyncedVersion(accountKey).get()
+            // KMK <--
 
             val pulled = pull(host, derived) ?: return null
-            val (remoteData, pulledVersion) = pulled
+            // KMK -->
+            val remoteData = pulled.data
+            val pulledVersion = pulled.version
+            // KMK <--
 
             if (isRollback(pulledVersion, storedVersion)) {
                 notifyVersionRollback(accountKey, pulledVersion, storedVersion)
@@ -103,6 +113,20 @@ class ShioriSyncService(
 
             val base = loadBase(accountKey)
             val finalSyncData = merge(syncData, remoteData, base)
+
+            // KMK -->
+            // No-op push skip: if merging changed nothing relative to the blob
+            // we just pulled, the byte-identical snapshot is already stored.
+            val mergedBackup = finalSyncData.backup
+            if (pulled.plaintext != null && mergedBackup != null) {
+                val mergedPlaintext = protoBuf.encodeToByteArray(Backup.serializer(), mergedBackup)
+                if (mergedPlaintext.contentEquals(pulled.plaintext)) {
+                    xLogD("Shiori: merged snapshot matches the pulled blob; skipping push (version %d)", pulledVersion)
+                    persistSyncState(accountKey, pulledVersion, mergedBackup)
+                    return mergedBackup
+                }
+            }
+            // KMK <--
 
             pushLoop(host, derived, accountKey, finalSyncData, pulledVersion, storedVersion)
         } catch (e: Exception) {
@@ -135,13 +159,20 @@ class ShioriSyncService(
         }
     }
 
-    private suspend fun pull(host: String, derived: DerivedKeys): Pair<SyncData?, Long>? {
+    // KMK -->
+    private data class Pulled(
+        val data: SyncData?,
+        val version: Long,
+        val plaintext: ByteArray?,
+    )
+
+    private suspend fun pull(host: String, derived: DerivedKeys): Pulled? {
         return when (val result = apiClient.pullSync(host, derived)) {
             is ShioriApiClient.PullResult.Data -> {
-                val backup = decodeBlob(derived, result.blob) ?: return null
-                Pair(SyncData(backup = backup), result.version)
+                val opened = openAndDecodeBlob(derived, result.blob) ?: return null
+                Pulled(SyncData(backup = opened.first), result.version, opened.second)
             }
-            is ShioriApiClient.PullResult.Empty -> Pair(null, 0L)
+            is ShioriApiClient.PullResult.Empty -> Pulled(null, 0L, null)
             is ShioriApiClient.PullResult.Failed -> {
                 notifier.showSyncError(describe(result.error))
                 null
@@ -149,16 +180,20 @@ class ShioriSyncService(
         }
     }
 
-    private fun decodeBlob(derived: DerivedKeys, blob: ByteArray): Backup? {
+    private fun openAndDecodeBlob(derived: DerivedKeys, blob: ByteArray): Pair<Backup, ByteArray>? {
         return try {
             val plaintext = ShioriBlob.open(derived.dataKey, blob)
-            protoBuf.decodeFromByteArray(Backup.serializer(), plaintext)
+            val backup = protoBuf.decodeFromByteArray(Backup.serializer(), plaintext)
+            backup to plaintext
         } catch (e: Exception) {
             xLogE("Shiori: failed to decrypt/decode the remote blob:", e)
             notifier.showSyncError("Failed to decrypt remote data — wrong key, or the data is corrupted.")
             null
         }
     }
+
+    private fun decodeBlob(derived: DerivedKeys, blob: ByteArray): Backup? = openAndDecodeBlob(derived, blob)?.first
+    // KMK <--
 
     /**
      * shiori-rs/docs/06-client.md#rollback-detection: the client persists the

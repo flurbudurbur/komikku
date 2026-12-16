@@ -1,0 +1,162 @@
+package eu.kanade.tachiyomi.data.sync.service
+
+import android.util.Log
+import eu.kanade.domain.sync.SyncPreferences
+import eu.kanade.tachiyomi.data.backup.models.Backup
+import eu.kanade.tachiyomi.data.sync.SyncNotifier
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriServerUpdatePrompt
+import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
+import eu.kanade.tachiyomi.data.sync.shiori.crypto.ShioriBlob
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import tachiyomi.core.common.preference.Preference
+
+class ShioriSyncServiceTest {
+
+    @BeforeEach
+    fun setUp() {
+        mockkStatic(Log::class)
+        every { Log.getStackTraceString(any()) } returns ""
+        every { Log.println(any(), any(), any()) } returns 0
+    }
+
+    @AfterEach
+    fun tearDown() {
+        unmockkStatic(Log::class)
+    }
+
+    private val rootKey = RootKey.parse("JYSJ2WHHMZJF3ZTTT28R5NK4FHAW9KZ3").getOrThrow()
+    private val derived = rootKey.derive()
+    private val accountKey = derived.accountIdHex
+    private val host = "https://sync.example.com"
+
+    private class MemoryPreference<T>(initial: T) : Preference<T> {
+        var value: T = initial
+        override fun key(): String = "test"
+        override fun get(): T = value
+        override fun set(value: T) {
+            this.value = value
+        }
+        override fun isSet(): Boolean = true
+        override fun delete() = Unit
+        override fun defaultValue(): T = value
+        override fun changes(): Flow<T> = flowOf(value)
+        override fun stateIn(scope: kotlinx.coroutines.CoroutineScope): StateFlow<T> = MutableStateFlow(value)
+    }
+
+    private inner class Harness(storedVersion: Long = 0, storedBase: String = "") {
+        val versionPref = MemoryPreference(storedVersion)
+        val basePref = MemoryPreference(storedBase)
+        val errors = mutableListOf<String?>()
+        val apiClient = mockk<ShioriApiClient>()
+        val notifier = mockk<SyncNotifier> {
+            every { showSyncError(any()) } answers { errors.add(firstArg()) }
+        }
+        val prefs = mockk<SyncPreferences> {
+            every { shioriHost } returns MemoryPreference(host)
+            every { shioriRootKey } returns MemoryPreference(rootKey.canonicalString())
+            every { shioriLastSyncedVersion(accountKey) } returns versionPref
+            every { shioriLastSyncedBase(accountKey) } returns basePref
+            every { uniqueDeviceID() } returns "device"
+        }
+        val service = ShioriSyncService(
+            context = mockk(relaxed = true),
+            json = Json,
+            syncPreferences = prefs,
+            notifier = notifier,
+            protoBuf = ProtoBuf,
+            apiClient = apiClient,
+        )
+    }
+
+    private fun sealedEmptyBackup(): Pair<Backup, ByteArray> {
+        val backup = Backup(backupManga = emptyList())
+        val plaintext = ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+        return backup to ShioriBlob.seal(derived.dataKey, ByteArray(24) { 1 }, plaintext)
+    }
+
+    @Test
+    fun `second sync skips account creation and no-op push`() = runTest {
+        val (backup, blob) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 5)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Data(5, 100L, blob)
+        coEvery { h.apiClient.pushSync(any(), any(), any(), any()) } returns ShioriApiClient.PushResult.Ok(6, 101L)
+
+        val result = h.service.doSync(SyncData(deviceId = "device", backup = backup))
+
+        result shouldBe backup
+        coVerify(exactly = 0) { h.apiClient.createAccount(any(), any()) }
+        coVerify(exactly = 0) { h.apiClient.pushSync(any(), any(), any(), any()) }
+        h.versionPref.value shouldBe 5L
+    }
+
+    @Test
+    fun `first sync creates the account then pushes`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 0)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+        coEvery { h.apiClient.pushSync(host, any(), 0L, any()) } returns ShioriApiClient.PushResult.Ok(1, 50L)
+
+        val result = h.service.doSync(SyncData(deviceId = "device", backup = backup))
+
+        result shouldBe backup
+        coVerify(exactly = 1) { h.apiClient.createAccount(host, any()) }
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, any()) }
+        h.versionPref.value shouldBe 1L
+    }
+
+    @Test
+    fun `expired account 401 is not re-created and reports the honest message`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 2)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Failed(
+            ShioriApiClient.ShioriError.Api(401, "unauthorized", "unauthorized"),
+        )
+
+        val result = h.service.doSync(SyncData(deviceId = "device", backup = backup))
+
+        result shouldBe null
+        coVerify(exactly = 0) { h.apiClient.createAccount(any(), any()) }
+        h.errors shouldBe listOf("Shiori sync failed: key not recognized, or the account expired.")
+    }
+
+    @Test
+    fun `404 not_found raises the server update popup`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        ShioriServerUpdatePrompt.dismiss()
+        try {
+            val h = Harness(storedVersion = 2)
+            coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+            coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Failed(
+                ShioriApiClient.ShioriError.Api(404, "not_found", "no route"),
+            )
+
+            h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe null
+
+            ShioriServerUpdatePrompt.show.value shouldBe true
+            h.errors.single().orEmpty() shouldContain "outdated"
+        } finally {
+            ShioriServerUpdatePrompt.dismiss()
+        }
+    }
+}
