@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.data.sync.shiori.crypto
 
-import io.airlift.compress.zstd.ZstdInputStream
-import io.airlift.compress.zstd.ZstdOutputStream
-import java.io.ByteArrayInputStream
+import com.squareup.zstd.okio.zstdCompress
+import com.squareup.zstd.okio.zstdDecompress
+import okio.Buffer
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -32,10 +32,6 @@ object ShioriBlob {
     private const val PAD_BOUNDARY_MEDIUM = 512
     private const val PAD_SMALL_MAX = 4 * 1024
     private const val PAD_MEDIUM_MAX = 64 * 1024
-
-    // io.airlift.compress.zstd's ZstdOutputStream compresses at its default
-    // level, which is 3 — the same level shiori-core's ZSTD_LEVEL pins.
-    const val ZSTD_LEVEL = 3
 
     class BlobException(message: String) : Exception(message)
 
@@ -194,31 +190,32 @@ object ShioriBlob {
         return out.toByteArray()
     }
 
+    // OkioZstd uses libzstd's default compression level, which is 3 — the same
+    // level shiori-core's ZSTD_LEVEL pins.
     private fun zstdCompress(data: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
+        val out = Buffer()
+        val input = Buffer().write(data)
         try {
-            ZstdOutputStream(out).use { it.write(data) }
+            out.zstdCompress().use { sink -> sink.write(input, data.size.toLong()) }
         } catch (e: Exception) {
             throw BlobException("compression failed")
         }
-        return out.toByteArray()
+        return out.readByteArray()
     }
 
     private fun zstdDecompress(data: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(8192)
-        try {
-            ZstdInputStream(ByteArrayInputStream(data)).use { input ->
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    if (n > 0) out.write(buf, 0, n)
+        return try {
+            val out = Buffer()
+            Buffer().write(data).zstdDecompress().use { source ->
+                var read = source.read(out, 8192)
+                while (read != -1L) {
+                    read = source.read(out, 8192)
                 }
             }
+            out.readByteArray()
         } catch (e: Exception) {
             throw BlobException("decompression failed")
         }
-        return out.toByteArray()
     }
 
     fun compress(data: ByteArray, codec: Byte = CODEC_ZLIB): ByteArray = when (codec) {

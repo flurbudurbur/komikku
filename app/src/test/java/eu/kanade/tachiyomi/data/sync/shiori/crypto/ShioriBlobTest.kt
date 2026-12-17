@@ -257,8 +257,7 @@ class ShioriBlobTest {
         ShioriBlob.unpad(ShioriBlob.decrypt(key, rustBlob)) shouldBe rustZstd
         ShioriBlob.open(key, rustBlob) shouldBe plaintext
 
-        // This Kotlin-side frame was checked with shiori's Rust zstd decoder;
-        // matching it keeps aircompressor's level-3 output stable too.
+        // zstd-kmp's level-3 frame matches shiori's Rust zstd frame byte for byte.
         ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD) shouldBe kotlinZstd
         ShioriBlob.decompress(kotlinZstd, ShioriBlob.CODEC_ZSTD) shouldBe plaintext
     }

@@ -255,7 +255,14 @@ dependencies {
     implementation(libs.conscrypt) // TLS 1.3 support for Android < 10
     implementation(libs.bouncycastle) // Ed25519 / HKDF / ChaCha20-Poly1305 for Shiori sync
     // KMK -->
-    implementation(libs.aircompressor) // Pure-Java zstd for Shiori sync blobs
+    implementation(libs.zstd.kmp.okio) // zstd for Shiori sync blobs
+    // zstd-kmp's Android AAR loads libzstd-kmp.so via System.loadLibrary; host JVM tests need the JVM jars.
+    configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+        exclude(group = "com.squareup.zstd", module = "zstd-kmp-okio")
+        exclude(group = "com.squareup.zstd", module = "zstd-kmp")
+    }
+    testRuntimeOnly("com.squareup.zstd:zstd-kmp-okio-jvm:${libs.versions.zstdKmp.get()}@jar")
+    testRuntimeOnly("com.squareup.zstd:zstd-kmp-jvm:${libs.versions.zstdKmp.get()}@jar")
     // KMK <--
 
     // Data serialization (JSON, protobuf, xml)

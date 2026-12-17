@@ -28,9 +28,6 @@ androidx-viewPager = "1.1.0"
 androidx-webkit = "1.16.0"
 androidx-work = "2.11.2"
 archive = "1.1.6"
-# KMK -->
-aircompressor = "2.0.3"
-# KMK <--
 bouncycastle = "1.85"
 coil = "3.5.0"
 composeColorPicker = "1.2.0"
@@ -81,6 +78,9 @@ timber = "5.0.1"
 unifile = "084a54140a"
 voyager = "1.1.0-beta03"
 xmlutil = "0.91.3"
+# KMK -->
+zstdKmp = "0.4.0"
+# KMK <--
 
 [libraries]
 aboutLibraries-compose = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
@@ -125,9 +125,6 @@ androidx-viewPager = { module = "androidx.viewpager:viewpager", version.ref = "a
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "androidx-webkit" }
 androidx-work = { module = "androidx.work:work-runtime", version.ref = "androidx-work" }
 archive = { module = "me.zhanghai.android.libarchive:library", version.ref = "archive" }
-# KMK -->
-aircompressor = { module = "io.airlift:aircompressor", version.ref = "aircompressor" }
-# KMK <--
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
@@ -203,6 +200,9 @@ voyager-tabNavigator = { module = "cafe.adriel.voyager:voyager-tab-navigator", v
 voyager-transitions = { module = "cafe.adriel.voyager:voyager-transitions", version.ref = "voyager" }
 xmlutil-core = { module = "io.github.pdvrieze.xmlutil:core-android", version.ref = "xmlutil" }
 xmlutil-serialization = { module = "io.github.pdvrieze.xmlutil:serialization", version.ref = "xmlutil" }
+# KMK -->
+zstd-kmp-okio = { module = "com.squareup.zstd:zstd-kmp-okio", version.ref = "zstdKmp" }
+# KMK <--
 
 [plugins]
 aboutLibraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutLibraries" }
