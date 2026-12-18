@@ -3,12 +3,17 @@ package eu.kanade.domain.sync
 import eu.kanade.domain.sync.models.SyncSettings
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.models.SyncTriggerOptions
+import eu.kanade.tachiyomi.data.sync.shiori.EncryptedSecretPreference
+import eu.kanade.tachiyomi.data.sync.shiori.SecretCipher
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import java.util.UUID
 
 class SyncPreferences(
     private val preferenceStore: PreferenceStore,
+    // KMK -->
+    secretCipher: SecretCipher,
+    // KMK <--
 ) {
     val clientHost: Preference<String> = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
     val clientAPIKey: Preference<String> = preferenceStore.getString("connection_sync_client_api_key", "")
@@ -29,7 +34,13 @@ class SyncPreferences(
     // root key is the canonical 32-char Crockford base32 string (blank = unconfigured).
     val shioriHost: Preference<String> = preferenceStore.getString("connection_shiori_host", "")
     val shioriPins: Preference<String> = preferenceStore.getString("connection_shiori_pins", "")
-    val shioriRootKey: Preference<String> = preferenceStore.getString("connection_shiori_root_key", "")
+    val shioriRootKey: Preference<String> = EncryptedSecretPreference(
+        legacy = preferenceStore.getString("connection_shiori_root_key", ""),
+        // App state: the envelope is bound to this device's Keystore key, so it must
+        // never travel in backups or cross-device preference sync.
+        encrypted = preferenceStore.getString(Preference.appStateKey("shiori_root_key"), ""),
+        cipher = secretCipher,
+    )
     // 0 = Padmé padding (default), -1 = adaptive size buckets, positive = fixed wire blob size in bytes.
     val shioriBlobPaddingSize: Preference<Int> = preferenceStore.getInt("connection_shiori_padding_size", 0)
 
