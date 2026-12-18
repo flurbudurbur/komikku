@@ -73,6 +73,9 @@ internal fun PreferenceItem(
                     subtitle = item.subtitle,
                     icon = item.icon,
                     checked = value,
+                    // KMK -->
+                    info = item.info,
+                    // KMK <--
                     onCheckedChanged = { newValue ->
                         scope.launch {
                             if (item.onValueChanged(newValue)) {
@@ -110,6 +113,9 @@ internal fun PreferenceItem(
                     subtitle = item.internalSubtitleProvider(value, item.entries),
                     icon = item.icon,
                     entries = item.entries,
+                    // KMK -->
+                    info = item.info,
+                    // KMK <--
                     onValueChange = { newValue ->
                         scope.launch {
                             if (item.internalOnValueChanged(newValue!!)) {
@@ -126,6 +132,9 @@ internal fun PreferenceItem(
                     subtitle = item.subtitleProvider(item.value, item.entries),
                     icon = item.icon,
                     entries = item.entries,
+                    // KMK -->
+                    info = item.info,
+                    // KMK <--
                     onValueChange = { scope.launch { item.onValueChanged(it) } },
                 )
             }
@@ -148,6 +157,9 @@ internal fun PreferenceItem(
                     title = item.title,
                     subtitle = item.subtitle,
                     icon = item.icon,
+                    // KMK -->
+                    info = item.info,
+                    // KMK <--
                     widget = item.widget,
                     onPreferenceClick = item.onClick,
                 )
@@ -158,6 +170,9 @@ internal fun PreferenceItem(
                     title = item.title,
                     subtitle = item.subtitle,
                     icon = item.icon,
+                    // KMK -->
+                    info = item.info,
+                    // KMK <--
                     value = values,
                     onConfirm = {
                         val accepted = item.onValueChanged(it)

@@ -32,11 +32,17 @@ fun TextPreferenceWidget(
     // KMK <--
     iconTint: Color = MaterialTheme.colorScheme.primary,
     widget: @Composable (() -> Unit)? = null,
+    // KMK -->
+    info: String? = null,
+    // KMK <--
     onPreferenceClick: (() -> Unit)? = null,
 ) {
     BasePreferenceWidget(
         modifier = modifier,
         title = title,
+        // KMK -->
+        info = info,
+        // KMK <--
         subcomponent = if (!subtitle.isNullOrBlank()) {
             {
                 // SY -->

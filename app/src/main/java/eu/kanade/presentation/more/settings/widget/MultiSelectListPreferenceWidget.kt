@@ -28,6 +28,9 @@ fun MultiSelectListPreferenceWidget(
         title = preference.title,
         subtitle = preference.subtitleProvider(values, preference.entries),
         icon = preference.icon,
+        // KMK -->
+        info = preference.info,
+        // KMK <--
         onPreferenceClick = { isDialogShown = true },
     )
 
