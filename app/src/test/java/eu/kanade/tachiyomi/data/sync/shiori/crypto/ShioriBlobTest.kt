@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.sync.shiori.crypto
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -230,6 +231,46 @@ class ShioriBlobTest {
         val a = ShioriBlob.seal(key, randomNonce(), plaintext)
         val b = ShioriBlob.seal(key, randomNonce(), plaintext)
         a shouldNotBe b
+    }
+
+    @Test
+    fun `fixed-size padding produces exactly the requested full blob size`() {
+        val key = randomKey()
+        for (fixedBlobSize in listOf(64 * 1024, 256 * 1024)) {
+            val plaintext = "a library backup small enough for a fixed blob".toByteArray()
+            val nonce = randomNonce()
+            val blob = ShioriBlob.seal(key, nonce, plaintext, fixedBlobSize)
+            blob.size shouldBe fixedBlobSize
+            ShioriBlob.open(key, blob) shouldBe plaintext
+
+            val padded = ShioriBlob.decrypt(key, blob)
+            padded.size shouldBe fixedBlobSize - ShioriBlob.HEADER_LEN_V2 - ShioriBlob.AEAD_TAG_LEN
+            ShioriBlob.unpad(padded) shouldBe ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        }
+    }
+
+    @Test
+    fun `fixed-size padding accepts the tightest fitting blob`() {
+        val data = ByteArray(128) { 0x42 }
+        val exact = ShioriBlob.HEADER_LEN_V2 + ShioriBlob.AEAD_TAG_LEN + 4 + data.size
+        val padded = ShioriBlob.padForBlobSize(data, exact)
+        padded.size shouldBe 4 + data.size
+        ShioriBlob.unpad(padded) shouldBe data
+    }
+
+    @Test
+    fun `fixed-size padding rejects data that does not fit`() {
+        val data = ByteArray(1024) { 0x42 }
+        val error = assertThrows<ShioriBlob.BlobException> {
+            ShioriBlob.padForBlobSize(data, 256)
+        }
+        error.message.orEmpty() shouldContain "does not fit a fixed 256-byte blob"
+    }
+
+    @Test
+    fun `adaptive padding still applies when the fixed size is zero`() {
+        val data = ByteArray(1024) { 0x42 }
+        ShioriBlob.padForBlobSize(data, 0) shouldBe ShioriBlob.pad(data)
     }
 
     @Test

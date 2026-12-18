@@ -141,6 +141,15 @@
     <string name="pref_shiori_pins">TLS SPKI pins</string>
     <string name="pref_shiori_pins_summ">Optional. One or more base64 SHA-256 SPKI pins for the server certificate, one per line. Add the next pin before rotating certificates and remove the old one afterwards; clear this field to disable pinning.</string>
     <string name="pref_shiori_invalid_pins">Invalid pin. Enter sha256/&lt;base64&gt; SPKI hashes, one per line.</string>
+    <string name="pref_shiori_padding">Blob padding</string>
+    <string name="pref_shiori_padding_summ">%1$s. Fixed sizes hide how large your library backup is, but upload the full size on every push; keep it within the blob quota of your server.</string>
+    <string name="pref_shiori_padding_buckets">Adaptive size buckets</string>
+    <string name="pref_shiori_padding_64k">Fixed 64 KiB blob</string>
+    <string name="pref_shiori_padding_256k">Fixed 256 KiB blob</string>
+    <string name="pref_shiori_padding_1m">Fixed 1 MiB blob</string>
+    <string name="pref_shiori_padding_4m">Fixed 4 MiB blob</string>
+    <string name="pref_shiori_padding_8m">Fixed 8 MiB blob</string>
+    <string name="pref_shiori_padding_10m">Fixed 10 MiB blob</string>
     <string name="pref_shiori_root_key">Account key</string>
     <string name="pref_shiori_root_key_summ">Paste an existing key to add this device to an account, or generate a new one below</string>
     <string name="pref_shiori_invalid_key">That key isn\'t valid, check for a typo</string>
