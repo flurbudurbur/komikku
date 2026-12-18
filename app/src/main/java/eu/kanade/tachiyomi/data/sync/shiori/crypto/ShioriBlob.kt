@@ -28,11 +28,14 @@ object ShioriBlob {
     const val HEADER_LEN = HEADER_LEN_V2
     const val PAD_BOUNDARY = 4096
     const val AEAD_TAG_LEN = 16
+    const val PADDING_PADME = 0
+    const val PADDING_BUCKETS = -1
 
     private const val PAD_BOUNDARY_SMALL = 256
     private const val PAD_BOUNDARY_MEDIUM = 512
     private const val PAD_SMALL_MAX = 4 * 1024
     private const val PAD_MEDIUM_MAX = 64 * 1024
+    private const val PADME_MIN_LEN = 256
 
     class BlobException(message: String) : Exception(message)
 
@@ -125,10 +128,30 @@ object ShioriBlob {
     }
 
     /**
-     * Prefix with a 4-byte little-endian length, then zero-pad to the adaptive
-     * bucket boundary. Order matters: this must run *after* compression, so
-     * padding masks the compressed size, not the raw size. A positive
-     * [fixedPaddedSize] pads the envelope to exactly that many bytes instead.
+     * Padmé padded length for an unpadded envelope of [unpaddedLen] bytes:
+     * clamped to at least 256, rounded up to a multiple of 2^(E-S), where
+     * E = floor(log2 L) and S = floor(log2 E) + 1.
+     */
+    fun padmePaddedLen(unpaddedLen: Int): Int {
+        val len = unpaddedLen.coerceAtLeast(PADME_MIN_LEN)
+        val e = 31 - Integer.numberOfLeadingZeros(len)
+        val s = 31 - Integer.numberOfLeadingZeros(e) + 1
+        val multiple = 1 shl (e - s)
+        return ((len + multiple - 1) / multiple) * multiple
+    }
+
+    private fun envelope(data: ByteArray, paddedLen: Int): ByteArray {
+        val out = ByteArray(paddedLen)
+        ByteBuffer.wrap(out, 0, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(data.size)
+        data.copyInto(out, 4)
+        return out
+    }
+
+    /**
+     * Prefix with a 4-byte little-endian length, then zero-pad. Order matters:
+     * this must run *after* compression, so padding masks the compressed size,
+     * not the raw size. A positive [fixedPaddedSize] pads the envelope to
+     * exactly that many bytes; zero uses Padmé padding.
      */
     fun pad(data: ByteArray, fixedPaddedSize: Int = 0): ByteArray {
         val unpaddedLen = 4 + data.size
@@ -138,19 +161,23 @@ object ShioriBlob {
             }
             fixedPaddedSize
         } else {
-            val boundary = padBoundary(unpaddedLen)
-            ((unpaddedLen + boundary - 1) / boundary).coerceAtLeast(1) * boundary
+            padmePaddedLen(unpaddedLen)
         }
-        val out = ByteArray(paddedLen)
-        ByteBuffer.wrap(out, 0, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(data.size)
-        data.copyInto(out, 4)
-        return out
+        return envelope(data, paddedLen)
+    }
+
+    /** Pad to the legacy adaptive size buckets. */
+    fun padBuckets(data: ByteArray): ByteArray {
+        val unpaddedLen = 4 + data.size
+        val boundary = padBoundary(unpaddedLen)
+        val paddedLen = ((unpaddedLen + boundary - 1) / boundary).coerceAtLeast(1) * boundary
+        return envelope(data, paddedLen)
     }
 
     /**
      * Pad the compressed envelope so the full wire blob (header + ciphertext
-     * + Poly1305 tag) is exactly [fixedBlobSize] bytes. Zero keeps the
-     * adaptive size buckets.
+     * + Poly1305 tag) is exactly [fixedBlobSize] bytes. Zero falls back to
+     * the default Padmé padding.
      */
     fun padForBlobSize(data: ByteArray, fixedBlobSize: Int): ByteArray {
         if (fixedBlobSize == 0) return pad(data)
@@ -158,10 +185,20 @@ object ShioriBlob {
         if (paddedSize < 4 + data.size) {
             throw BlobException(
                 "compressed data (${data.size} bytes) does not fit a fixed $fixedBlobSize-byte blob; " +
-                    "choose a larger fixed padding size or adaptive size buckets in settings",
+                    "choose a larger fixed padding size or Padmé / adaptive size buckets in settings",
             )
         }
         return pad(data, paddedSize)
+    }
+
+    /**
+     * Apply a stored padding preference: 0 uses Padmé, -1 uses adaptive size
+     * buckets, positive values are a fixed full wire blob size.
+     */
+    fun padForSetting(data: ByteArray, paddingSize: Int): ByteArray = when {
+        paddingSize <= PADDING_BUCKETS -> padBuckets(data)
+        paddingSize == PADDING_PADME -> pad(data)
+        else -> padForBlobSize(data, paddingSize)
     }
 
     /** Boundary for an envelope of [unpaddedLen] bytes: 256 B up to 4 KiB, 512 B up to 64 KiB, 4 KiB above. */
@@ -257,9 +294,9 @@ object ShioriBlob {
     }
 
     /** The full client-side pipeline: zstd compress, then pad, then encrypt as format 2. */
-    fun seal(dataKey: ByteArray, nonce: ByteArray, plaintext: ByteArray, fixedBlobSize: Int = 0): ByteArray {
+    fun seal(dataKey: ByteArray, nonce: ByteArray, plaintext: ByteArray, paddingSize: Int = 0): ByteArray {
         val compressed = compress(plaintext, CODEC_ZSTD)
-        val padded = padForBlobSize(compressed, fixedBlobSize)
+        val padded = padForSetting(compressed, paddingSize)
         return encrypt(dataKey, nonce, CODEC_ZSTD, padded)
     }
 

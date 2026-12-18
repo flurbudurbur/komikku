@@ -81,12 +81,60 @@ class ShioriBlobTest {
             val data = ByteArray(len) { 0x42 }
             val unpaddedLen = 4 + len
             ShioriBlob.padBoundary(unpaddedLen) shouldBe expectedBoundary
-            val padded = ShioriBlob.pad(data)
+            val padded = ShioriBlob.padBuckets(data)
             (padded.size % expectedBoundary) shouldBe 0
             (padded.size >= unpaddedLen) shouldBe true
             (padded.size - unpaddedLen < expectedBoundary) shouldBe true
             ShioriBlob.unpad(padded) shouldBe data
         }
+    }
+
+    @Test
+    fun `padme padded lengths match the published values`() {
+        for ((unpadded, expected) in listOf(
+            4 to 256,
+            255 to 256,
+            256 to 256,
+            257 to 272,
+            274 to 288,
+            512 to 512,
+            1024 to 1024,
+            1025 to 1088,
+        )) {
+            ShioriBlob.padmePaddedLen(unpadded) shouldBe expected
+        }
+
+        for (len in listOf(0, 251, 252, 253, 270, 508, 1020, 1021)) {
+            val data = ByteArray(len) { 0x42 }
+            val padded = ShioriBlob.pad(data)
+            padded.size shouldBe ShioriBlob.padmePaddedLen(4 + len)
+            ShioriBlob.unpad(padded) shouldBe data
+        }
+    }
+
+    @Test
+    fun `padme overhead stays at or below six percent`() {
+        for (unpadded in 256..200_000) {
+            val padded = ShioriBlob.padmePaddedLen(unpadded)
+            (padded >= unpadded) shouldBe true
+            ((padded - unpadded) * 16 <= unpadded) shouldBe true
+        }
+        for (unpadded in listOf(1 shl 20, (1 shl 24) + 1)) {
+            val padded = ShioriBlob.padmePaddedLen(unpadded)
+            (padded >= unpadded) shouldBe true
+            ((padded.toLong() - unpadded) * 16 <= unpadded) shouldBe true
+        }
+    }
+
+    @Test
+    fun `padding setting dispatches between Padme buckets and fixed size`() {
+        val data = ByteArray(253) { 0x42 }
+        ShioriBlob.padForSetting(data, ShioriBlob.PADDING_PADME).size shouldBe 272
+        ShioriBlob.padForSetting(data, ShioriBlob.PADDING_BUCKETS).size shouldBe 512
+        ShioriBlob.padForSetting(data, 64 * 1024).size shouldBe
+            64 * 1024 - ShioriBlob.HEADER_LEN_V2 - ShioriBlob.AEAD_TAG_LEN
+        ShioriBlob.padForSetting(data, 0) shouldBe ShioriBlob.pad(data)
+        ShioriBlob.padForSetting(data, -1) shouldBe ShioriBlob.padBuckets(data)
     }
 
     @Test
@@ -268,9 +316,24 @@ class ShioriBlobTest {
     }
 
     @Test
-    fun `adaptive padding still applies when the fixed size is zero`() {
+    fun `zero fixed size falls back to default Padme padding`() {
         val data = ByteArray(1024) { 0x42 }
         ShioriBlob.padForBlobSize(data, 0) shouldBe ShioriBlob.pad(data)
+        ShioriBlob.padForBlobSize(data, 0).size shouldBe ShioriBlob.padmePaddedLen(4 + data.size)
+    }
+
+    @Test
+    fun `default seal uses Padme padding`() {
+        val key = randomKey()
+        val nonce = randomNonce()
+        val plaintext = ByteArray(300).also { SecureRandom().nextBytes(it) }
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        val expectedPaddedLen = ShioriBlob.padmePaddedLen(4 + compressed.size)
+        expectedPaddedLen shouldNotBe ShioriBlob.padBuckets(compressed).size
+
+        val blob = ShioriBlob.seal(key, nonce, plaintext)
+        blob.size shouldBe ShioriBlob.HEADER_LEN_V2 + ShioriBlob.AEAD_TAG_LEN + expectedPaddedLen
+        ShioriBlob.open(key, blob) shouldBe plaintext
     }
 
     @Test

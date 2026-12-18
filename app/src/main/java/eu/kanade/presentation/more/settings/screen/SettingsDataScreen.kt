@@ -916,7 +916,8 @@ object SettingsDataScreen : SearchableSettings {
             Preference.PreferenceItem.ListPreference(
                 preference = syncPreferences.shioriBlobPaddingSize,
                 entries = persistentMapOf(
-                    0 to stringResource(KMR.strings.pref_shiori_padding_buckets),
+                    0 to stringResource(KMR.strings.pref_shiori_padding_padme),
+                    -1 to stringResource(KMR.strings.pref_shiori_padding_buckets),
                     64 * 1024 to stringResource(KMR.strings.pref_shiori_padding_64k),
                     256 * 1024 to stringResource(KMR.strings.pref_shiori_padding_256k),
                     1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_1m),

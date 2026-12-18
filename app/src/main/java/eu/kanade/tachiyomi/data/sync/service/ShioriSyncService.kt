@@ -316,7 +316,7 @@ class ShioriSyncService(
             derived.dataKey,
             nonce,
             ShioriBlob.CODEC_ZSTD,
-            ShioriBlob.padForBlobSize(compressed, syncPreferences.shioriBlobPaddingSize.get()),
+            ShioriBlob.padForSetting(compressed, syncPreferences.shioriBlobPaddingSize.get()),
         )
 
     private fun persistSyncState(accountKey: String, version: Long, compressed: ByteArray) {

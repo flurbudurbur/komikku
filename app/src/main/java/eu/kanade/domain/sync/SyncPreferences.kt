@@ -30,7 +30,7 @@ class SyncPreferences(
     val shioriHost: Preference<String> = preferenceStore.getString("connection_shiori_host", "")
     val shioriPins: Preference<String> = preferenceStore.getString("connection_shiori_pins", "")
     val shioriRootKey: Preference<String> = preferenceStore.getString("connection_shiori_root_key", "")
-    // Total wire blob size to pad every push to, in bytes; 0 keeps adaptive size buckets.
+    // 0 = Padmé padding (default), -1 = adaptive size buckets, positive = fixed wire blob size in bytes.
     val shioriBlobPaddingSize: Preference<Int> = preferenceStore.getInt("connection_shiori_padding_size", 0)
 
     // Rollback-detection + three-way merge state (shiori-rs docs/06-client.md), scoped

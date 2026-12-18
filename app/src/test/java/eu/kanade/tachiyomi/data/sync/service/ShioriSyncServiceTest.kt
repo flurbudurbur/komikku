@@ -184,6 +184,46 @@ class ShioriSyncServiceTest {
     }
 
     @Test
+    fun `default padding pads the pushed blob with Padme`() = runTest {
+        val backup = Backup(
+            backupManga = listOf(BackupManga(source = 1, url = "/manga/1", title = "Manga")),
+        )
+        val h = Harness(storedVersion = 0)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+        coEvery { h.apiClient.pushSync(host, any(), 0L, any()) } returns ShioriApiClient.PushResult.Ok(1, 50L)
+
+        h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe backup
+
+        val pushed = slot<ByteArray>()
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, capture(pushed)) }
+        val plaintext = ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        pushed.captured.size shouldBe
+            ShioriBlob.HEADER_LEN_V2 + ShioriBlob.AEAD_TAG_LEN + ShioriBlob.padmePaddedLen(4 + compressed.size)
+        ShioriBlob.open(derived.dataKey, pushed.captured) shouldBe plaintext
+    }
+
+    @Test
+    fun `adaptive bucket padding setting seals the pushed blob to a bucket`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 0, paddingSize = -1)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+        coEvery { h.apiClient.pushSync(host, any(), 0L, any()) } returns ShioriApiClient.PushResult.Ok(1, 50L)
+
+        h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe backup
+
+        val pushed = slot<ByteArray>()
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, capture(pushed)) }
+        val plaintext = ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        pushed.captured.size shouldBe
+            ShioriBlob.HEADER_LEN_V2 + ShioriBlob.AEAD_TAG_LEN + ShioriBlob.padBuckets(compressed).size
+        ShioriBlob.open(derived.dataKey, pushed.captured) shouldBe plaintext
+    }
+
+    @Test
     fun `fixed-size padding seals the pushed blob to the configured size`() = runTest {
         val (backup, _) = sealedEmptyBackup()
         val h = Harness(storedVersion = 0, paddingSize = 64 * 1024)
