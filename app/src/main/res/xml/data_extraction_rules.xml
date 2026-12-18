@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shiori's root-key envelope and per-account sync state live in the default
+     shared-preferences file, which rules can only exclude as a whole. allowBackup
+     is already false; excluding sharedpref keeps that boundary on Android 12+
+     device-transfer paths that can ignore the flag. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>
