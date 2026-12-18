@@ -8,16 +8,20 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.util.view.setSecureScreen
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -39,6 +43,7 @@ internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
         onDismissRequest = onDismissRequest,
         title = { Text(text = stringResource(KMR.strings.pref_shiori_key_title)) },
         text = {
+            SecureDialogWindow()
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(text = stringResource(KMR.strings.pref_shiori_key_warning))
                 qrBitmap?.let { bitmap ->
@@ -56,7 +61,7 @@ internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
         dismissButton = {
             TextButton(
                 onClick = {
-                    context.copyToClipboard(rootKey, rootKey)
+                    context.copyToClipboard(rootKey, rootKey, sensitive = true)
                     context.toast(KMR.strings.pref_shiori_key_copied)
                 },
             ) {
@@ -69,6 +74,15 @@ internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
             }
         },
     )
+}
+
+@Composable
+private fun SecureDialogWindow() {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    DisposableEffect(window) {
+        window?.setSecureScreen(true)
+        onDispose { window?.setSecureScreen(false) }
+    }
 }
 
 @Composable
