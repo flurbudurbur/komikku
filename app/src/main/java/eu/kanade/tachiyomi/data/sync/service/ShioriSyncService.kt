@@ -312,7 +312,12 @@ class ShioriSyncService(
 
     // KMK -->
     private fun sealCompressed(derived: DerivedKeys, nonce: ByteArray, compressed: ByteArray): ByteArray =
-        ShioriBlob.encrypt(derived.dataKey, nonce, ShioriBlob.CODEC_ZSTD, ShioriBlob.pad(compressed))
+        ShioriBlob.encrypt(
+            derived.dataKey,
+            nonce,
+            ShioriBlob.CODEC_ZSTD,
+            ShioriBlob.padForSetting(compressed, syncPreferences.shioriBlobPaddingSize.get()),
+        )
 
     private fun persistSyncState(accountKey: String, version: Long, compressed: ByteArray) {
         syncPreferences.shioriLastSyncedVersion(accountKey).set(version)
@@ -381,15 +386,20 @@ class ShioriSyncService(
         val newRootKey = RootKey.generate()
         val newDerived = newRootKey.derive()
 
+        val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        val nonce = ByteArray(24).also { random.nextBytes(it) }
+        val blob = try {
+            sealCompressed(newDerived, nonce, compressed)
+        } catch (e: ShioriBlob.BlobException) {
+            return RekeyResult.Failed(e.message ?: "Blob padding failed.")
+        }
+
         when (val created = apiClient.createAccount(host, newDerived)) {
             is ShioriApiClient.CreateAccountResult.Ok -> Unit
             is ShioriApiClient.CreateAccountResult.Failed -> return RekeyResult.Failed(describe(created.error))
         }
 
-        val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
-        val nonce = ByteArray(24).also { random.nextBytes(it) }
-        val blob = sealCompressed(newDerived, nonce, compressed)
         when (val pushed = apiClient.pushSync(host, newDerived, 0, blob)) {
             is ShioriApiClient.PushResult.Ok ->
                 persistSyncState(newDerived.accountIdHex, pushed.version, compressed)

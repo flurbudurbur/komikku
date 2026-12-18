@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- See data_extraction_rules.xml: shared preferences hold the Shiori key
+     envelope and sync state, so none of them are backed up. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

@@ -23,6 +23,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.security.SecureRandom
 import java.util.Base64
+import javax.net.ssl.X509TrustManager
 
 /**
  * Thin client for the shiori v2 API (shiori-rs/docs/04-api.md). Every
@@ -53,16 +54,22 @@ class ShioriApiClient(
          * Shiori transport policy: modern TLS only (1.2+ with AEAD ciphers), no
          * redirect following (the signature covers the path but not host or
          * scheme, so a 3xx could forward signed headers and the ciphertext body
-         * to another host), no automatic retry of signed requests, and the app's
-         * DNS-over-HTTPS resolver when [networkHelper] is supplied.
+         * to another host), no automatic retry of signed requests, the app's
+         * DNS-over-HTTPS resolver when [networkHelper] is supplied, and
+         * [ShioriTls]'s system-CA-only trust (never the app-wide config that
+         * trusts user-installed CAs).
          */
-        internal fun defaultHttpClientBuilder(networkHelper: NetworkHelper? = null): OkHttpClient.Builder {
+        internal fun defaultHttpClientBuilder(
+            networkHelper: NetworkHelper? = null,
+            trustManager: X509TrustManager = ShioriTls.systemTrustManager(),
+        ): OkHttpClient.Builder {
             val builder = networkHelper?.dohClientBuilder() ?: OkHttpClient.Builder()
             return builder
                 .retryOnConnectionFailure(false)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+                .sslSocketFactory(ShioriTls.sslSocketFactory(trustManager), trustManager)
         }
 
         /**

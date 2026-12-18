@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.util.system
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.appcompat.view.ContextThemeWrapper
@@ -34,13 +36,26 @@ import java.io.File
  *
  * @param label Label to show to the user describing the content
  * @param content the actual text to copy to the board
+ * @param sensitive marks the clip as sensitive on Android 13+ (hides the clipboard preview)
  */
-fun Context.copyToClipboard(label: String, content: String) {
+fun Context.copyToClipboard(label: String, content: String, sensitive: Boolean = false) {
     if (content.isBlank()) return
 
     try {
         val clipboard = getSystemService<ClipboardManager>()!!
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, content))
+        val clip = ClipData.newPlainText(label, content)
+        // KMK -->
+        if (sensitive) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+            clipboard.setPrimaryClip(clip)
+            return
+        }
+        // KMK <--
+        clipboard.setPrimaryClip(clip)
 
         // Android 13 and higher shows a visual confirmation of copied contents
         // https://developer.android.com/about/versions/13/features/copy-paste

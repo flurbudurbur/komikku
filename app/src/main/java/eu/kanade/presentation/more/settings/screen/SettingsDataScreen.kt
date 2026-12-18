@@ -913,6 +913,23 @@ object SettingsDataScreen : SearchableSettings {
                     }
                 },
             ),
+            Preference.PreferenceItem.ListPreference(
+                preference = syncPreferences.shioriBlobPaddingSize,
+                entries = persistentMapOf(
+                    0 to stringResource(KMR.strings.pref_shiori_padding_padme),
+                    -1 to stringResource(KMR.strings.pref_shiori_padding_buckets),
+                    64 * 1024 to stringResource(KMR.strings.pref_shiori_padding_64k),
+                    256 * 1024 to stringResource(KMR.strings.pref_shiori_padding_256k),
+                    1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_1m),
+                    4 * 1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_4m),
+                    8 * 1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_8m),
+                    10 * 1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_10m),
+                ),
+                title = stringResource(KMR.strings.pref_shiori_padding),
+                subtitleProvider = { value, entries ->
+                    stringResource(KMR.strings.pref_shiori_padding_summ, entries[value] ?: value.toString())
+                },
+            ),
             Preference.PreferenceItem.CustomPreference(
                 title = stringResource(KMR.strings.pref_shiori_root_key),
             ) {

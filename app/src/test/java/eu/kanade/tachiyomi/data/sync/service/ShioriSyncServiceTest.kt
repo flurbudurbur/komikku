@@ -16,6 +16,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,9 +64,10 @@ class ShioriSyncServiceTest {
         override fun stateIn(scope: kotlinx.coroutines.CoroutineScope): StateFlow<T> = MutableStateFlow(value)
     }
 
-    private inner class Harness(storedVersion: Long = 0, storedBase: String = "") {
+    private inner class Harness(storedVersion: Long = 0, storedBase: String = "", paddingSize: Int = 0) {
         val versionPref = MemoryPreference(storedVersion)
         val basePref = MemoryPreference(storedBase)
+        val paddingPref = MemoryPreference(paddingSize)
         val errors = mutableListOf<String?>()
         val apiClient = mockk<ShioriApiClient>()
         val notifier = mockk<SyncNotifier> {
@@ -74,6 +76,7 @@ class ShioriSyncServiceTest {
         val prefs = mockk<SyncPreferences> {
             every { shioriHost } returns MemoryPreference(host)
             every { shioriRootKey } returns MemoryPreference(rootKey.canonicalString())
+            every { shioriBlobPaddingSize } returns paddingPref
             every { shioriLastSyncedVersion(accountKey) } returns versionPref
             every { shioriLastSyncedBase(accountKey) } returns basePref
             every { uniqueDeviceID() } returns "device"
@@ -178,6 +181,87 @@ class ShioriSyncServiceTest {
         result shouldBe null
         coVerify(exactly = 0) { h.apiClient.createAccount(any(), any()) }
         h.errors shouldBe listOf("Shiori sync failed: key not recognized, or the account expired.")
+    }
+
+    @Test
+    fun `default padding pads the pushed blob with Padme`() = runTest {
+        val backup = Backup(
+            backupManga = listOf(BackupManga(source = 1, url = "/manga/1", title = "Manga")),
+        )
+        val h = Harness(storedVersion = 0)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+        coEvery { h.apiClient.pushSync(host, any(), 0L, any()) } returns ShioriApiClient.PushResult.Ok(1, 50L)
+
+        h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe backup
+
+        val pushed = slot<ByteArray>()
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, capture(pushed)) }
+        val plaintext = ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        pushed.captured.size shouldBe
+            ShioriBlob.HEADER_LEN_V2 + ShioriBlob.AEAD_TAG_LEN + ShioriBlob.padmePaddedLen(4 + compressed.size)
+        ShioriBlob.open(derived.dataKey, pushed.captured) shouldBe plaintext
+    }
+
+    @Test
+    fun `adaptive bucket padding setting seals the pushed blob to a bucket`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 0, paddingSize = -1)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+        coEvery { h.apiClient.pushSync(host, any(), 0L, any()) } returns ShioriApiClient.PushResult.Ok(1, 50L)
+
+        h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe backup
+
+        val pushed = slot<ByteArray>()
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, capture(pushed)) }
+        val plaintext = ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+        pushed.captured.size shouldBe
+            ShioriBlob.HEADER_LEN_V2 + ShioriBlob.AEAD_TAG_LEN + ShioriBlob.padBuckets(compressed).size
+        ShioriBlob.open(derived.dataKey, pushed.captured) shouldBe plaintext
+    }
+
+    @Test
+    fun `fixed-size padding seals the pushed blob to the configured size`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 0, paddingSize = 64 * 1024)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+        coEvery { h.apiClient.pushSync(host, any(), 0L, any()) } returns ShioriApiClient.PushResult.Ok(1, 50L)
+
+        h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe backup
+
+        val pushed = slot<ByteArray>()
+        coVerify(exactly = 1) { h.apiClient.pushSync(host, any(), 0L, capture(pushed)) }
+        pushed.captured.size shouldBe 64 * 1024
+        ShioriBlob.open(derived.dataKey, pushed.captured) shouldBe
+            ProtoBuf.encodeToByteArray(Backup.serializer(), backup)
+    }
+
+    @Test
+    fun `data too large for the fixed blob size surfaces a sync error without pushing`() = runTest {
+        val (backup, _) = sealedEmptyBackup()
+        val h = Harness(storedVersion = 0, paddingSize = 32)
+        coEvery { h.apiClient.createAccount(host, any()) } returns ShioriApiClient.CreateAccountResult.Ok(null)
+        coEvery { h.apiClient.pullSync(host, any()) } returns ShioriApiClient.PullResult.Empty
+
+        h.service.doSync(SyncData(deviceId = "device", backup = backup)) shouldBe null
+
+        coVerify(exactly = 0) { h.apiClient.pushSync(any(), any(), any(), any()) }
+        h.errors.single().orEmpty() shouldContain "does not fit a fixed 32-byte blob"
+    }
+
+    @Test
+    fun `rekey fails before creating a new account when fixed padding cannot fit`() = runTest {
+        val backup = Backup(backupManga = emptyList())
+        val h = Harness(storedVersion = 0, paddingSize = 32)
+
+        val result = h.service.rekey(SyncData(deviceId = "device", backup = backup))
+
+        (result as ShioriSyncService.RekeyResult.Failed).message shouldContain "does not fit a fixed 32-byte blob"
+        coVerify(exactly = 0) { h.apiClient.createAccount(any(), any()) }
     }
 
     @Test
