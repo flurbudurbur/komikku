@@ -23,6 +23,9 @@ fun SwitchPreferenceWidget(
     icon: Any? = null,
     // KMK <--
     checked: Boolean = false,
+    // KMK -->
+    info: String? = null,
+    // KMK <--
     onCheckedChanged: (Boolean) -> Unit,
 ) {
     TextPreferenceWidget(
@@ -30,6 +33,9 @@ fun SwitchPreferenceWidget(
         title = title,
         subtitle = subtitle,
         icon = icon,
+        // KMK -->
+        info = info,
+        // KMK <--
         widget = {
             Switch(
                 checked = checked,

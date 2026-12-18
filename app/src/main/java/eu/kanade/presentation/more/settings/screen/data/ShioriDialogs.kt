@@ -28,8 +28,8 @@ import tachiyomi.presentation.core.i18n.stringResource
 
 // KMK -->
 /**
- * Shared between [eu.kanade.presentation.more.settings.screen.SettingsDataScreen] and
- * [ShioriAccountScreen] so both can surface the same Shiori dialogs.
+ * Shared between [ShioriSettingsScreen] and
+ * [ShioriAdvancedScreen] so both can surface the same Shiori dialogs.
  */
 @Composable
 internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {

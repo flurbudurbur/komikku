@@ -31,6 +31,9 @@ fun EditTextPreferenceWidget(
     subtitle: String?,
     icon: ImageVector?,
     value: String,
+    // KMK -->
+    info: String? = null,
+    // KMK <--
     widget: @Composable (() -> Unit)? = null,
     onConfirm: suspend (String) -> Boolean,
 ) {
@@ -40,6 +43,9 @@ fun EditTextPreferenceWidget(
         title = title,
         subtitle = subtitle?.format(value),
         icon = icon,
+        // KMK -->
+        info = info,
+        // KMK <--
         widget = widget,
         onPreferenceClick = { isDialogShown = true },
     )

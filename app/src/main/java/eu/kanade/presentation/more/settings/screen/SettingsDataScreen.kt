@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -50,11 +49,9 @@ import com.journeyapps.barcodescanner.ScanOptions
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.screen.SettingsSecurityScreen.PasswordDialog
-import eu.kanade.presentation.more.settings.screen.data.ConfirmShioriActionDialog
 import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
-import eu.kanade.presentation.more.settings.screen.data.ShioriAccountScreen
-import eu.kanade.presentation.more.settings.screen.data.ShioriKeyDialog
+import eu.kanade.presentation.more.settings.screen.data.ShioriSettingsScreen
 import eu.kanade.presentation.more.settings.screen.data.StorageInfo
 import eu.kanade.presentation.more.settings.screen.data.SyncSettingsSelector
 import eu.kanade.presentation.more.settings.screen.data.SyncTriggerOptionsScreen
@@ -73,9 +70,6 @@ import eu.kanade.tachiyomi.data.sync.SyncDataJob
 import eu.kanade.tachiyomi.data.sync.SyncManager
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveService
 import eu.kanade.tachiyomi.data.sync.service.GoogleDriveSyncService
-import eu.kanade.tachiyomi.data.sync.service.ShioriSyncService
-import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
-import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.persistentListOf
@@ -861,205 +855,17 @@ object SettingsDataScreen : SearchableSettings {
     @Composable
     private fun getShioriPreferences(syncPreferences: SyncPreferences): List<Preference> {
         val navigator = LocalNavigator.currentOrThrow
-        val scope = rememberCoroutineScope()
-        val context = LocalContext.current
-
-        val shioriQrScanLauncher = rememberLauncherForActivityResult(ScanContract()) {
-            val scanned = it.contents
-            if (!scanned.isNullOrEmpty()) {
-                RootKey.parse(scanned).fold(
-                    onSuccess = { key -> scope.launch { syncPreferences.shioriRootKey.set(key.canonicalString()) } },
-                    onFailure = { context.toast(KMR.strings.pref_shiori_invalid_key) },
-                )
-            }
-        }
-        val shioriScanOptions = remember {
-            ScanOptions().apply {
-                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                setOrientationLocked(false)
-                setPrompt(SYMR.strings.scan_qr_code.getString(context))
-                addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
-            }
-        }
-
+        val host by syncPreferences.shioriHost.collectAsState()
+        val rootKey by syncPreferences.shioriRootKey.collectAsState()
         return listOf(
-            Preference.PreferenceItem.EditTextPreference(
-                preference = syncPreferences.shioriHost,
-                title = stringResource(KMR.strings.pref_shiori_host),
-                subtitle = stringResource(KMR.strings.pref_shiori_host_summ),
-                onValueChanged = { newValue ->
-                    val normalized = if (newValue.isBlank()) "" else ShioriApiClient.normalizeHost(newValue)
-                    if (normalized == null) {
-                        context.toast(KMR.strings.pref_shiori_invalid_host)
-                        false
-                    } else {
-                        scope.launch { syncPreferences.shioriHost.set(normalized) }
-                        true
-                    }
-                },
-            ),
-            Preference.PreferenceItem.EditTextPreference(
-                preference = syncPreferences.shioriPins,
-                title = stringResource(KMR.strings.pref_shiori_pins),
-                subtitle = stringResource(KMR.strings.pref_shiori_pins_summ),
-                onValueChanged = { newValue ->
-                    val normalized = ShioriApiClient.normalizePins(newValue)
-                    if (normalized == null) {
-                        context.toast(KMR.strings.pref_shiori_invalid_pins)
-                        false
-                    } else {
-                        scope.launch { syncPreferences.shioriPins.set(normalized) }
-                        true
-                    }
-                },
-            ),
-            Preference.PreferenceItem.ListPreference(
-                preference = syncPreferences.shioriBlobPaddingSize,
-                entries = persistentMapOf(
-                    0 to stringResource(KMR.strings.pref_shiori_padding_padme),
-                    -1 to stringResource(KMR.strings.pref_shiori_padding_buckets),
-                    64 * 1024 to stringResource(KMR.strings.pref_shiori_padding_64k),
-                    256 * 1024 to stringResource(KMR.strings.pref_shiori_padding_256k),
-                    1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_1m),
-                    4 * 1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_4m),
-                    8 * 1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_8m),
-                    10 * 1024 * 1024 to stringResource(KMR.strings.pref_shiori_padding_10m),
-                ),
-                title = stringResource(KMR.strings.pref_shiori_padding),
-                subtitleProvider = { value, entries ->
-                    stringResource(KMR.strings.pref_shiori_padding_summ, entries[value] ?: value.toString())
-                },
-            ),
-            Preference.PreferenceItem.CustomPreference(
-                title = stringResource(KMR.strings.pref_shiori_root_key),
-            ) {
-                val currentKey by syncPreferences.shioriRootKey.collectAsState()
-                var showCurrentKeyDialog by remember { mutableStateOf(false) }
-                if (showCurrentKeyDialog) {
-                    ShioriKeyDialog(
-                        rootKey = currentKey,
-                        onDismissRequest = { showCurrentKeyDialog = false },
-                    )
-                }
-                EditTextPreferenceWidget(
-                    title = stringResource(KMR.strings.pref_shiori_root_key),
-                    subtitle = stringResource(KMR.strings.pref_shiori_root_key_summ),
-                    icon = null,
-                    value = currentKey,
-                    onConfirm = { newValue ->
-                        if (newValue.isBlank()) {
-                            syncPreferences.shioriRootKey.set("")
-                            true
-                        } else {
-                            RootKey.parse(newValue).fold(
-                                onSuccess = { key ->
-                                    syncPreferences.shioriRootKey.set(key.canonicalString())
-                                    true
-                                },
-                                onFailure = {
-                                    context.toast(KMR.strings.pref_shiori_invalid_key)
-                                    false
-                                },
-                            )
-                        }
-                    },
-                    widget = {
-                        Row {
-                            if (currentKey.isNotBlank()) {
-                                IconButton(
-                                    onClick = { showCurrentKeyDialog = true },
-                                    modifier = Modifier.padding(start = TrailingWidgetBuffer),
-                                ) {
-                                    Icon(
-                                        Icons.Filled.QrCode,
-                                        contentDescription = stringResource(KMR.strings.pref_shiori_show_key_qr),
-                                    )
-                                }
-                            }
-                            IconButton(
-                                onClick = { shioriQrScanLauncher.launch(shioriScanOptions) },
-                                modifier = Modifier.padding(start = TrailingWidgetBuffer),
-                            ) {
-                                Icon(
-                                    Icons.Filled.QrCodeScanner,
-                                    contentDescription = stringResource(KMR.strings.pref_shiori_scan_key),
-                                )
-                            }
-                        }
-                    },
-                )
-            },
-            run {
-                val currentKey by syncPreferences.shioriRootKey.collectAsState()
-                var generatedKey by remember { mutableStateOf<String?>(null) }
-                generatedKey?.let { key ->
-                    ShioriKeyDialog(
-                        rootKey = key,
-                        onDismissRequest = { generatedKey = null },
-                    )
-                }
-                var confirmOpen by remember { mutableStateOf(false) }
-                if (confirmOpen) {
-                    ConfirmShioriActionDialog(
-                        title = stringResource(KMR.strings.pref_shiori_rekey_confirm_title),
-                        message = stringResource(KMR.strings.pref_shiori_rekey_confirm_message),
-                        onConfirm = {
-                            confirmOpen = false
-                            scope.launch {
-                                when (val result = SyncManager(context).rekeyShiori()) {
-                                    is ShioriSyncService.RekeyResult.Ok -> {
-                                        syncPreferences.shioriRootKey.set(result.newKey.canonicalString())
-                                        withUIContext {
-                                            context.toast(
-                                                if (result.oldAccountDeleted) {
-                                                    KMR.strings.pref_shiori_rekey_success
-                                                } else {
-                                                    KMR.strings.pref_shiori_rekey_success_old_not_confirmed
-                                                },
-                                            )
-                                            // Show the new key (QR + copy) so the user can update their other
-                                            // devices — the only way any device learns the rotated key
-                                            // (shiori-rs docs/06-client.md).
-                                            generatedKey = result.newKey.canonicalString()
-                                        }
-                                    }
-                                    is ShioriSyncService.RekeyResult.Failed -> {
-                                        withUIContext {
-                                            context.toast(context.stringResource(KMR.strings.pref_shiori_rekey_failed, result.message))
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        onDismissRequest = { confirmOpen = false },
-                    )
-                }
-                // KMK -->
-                // Once a key exists, regenerating one from scratch here (instead of rotating)
-                // would silently orphan the current account on next sync, so this slot switches
-                // to the safe rotate-key flow rather than offering both actions side by side.
-                // KMK <--
-                if (currentKey.isBlank()) {
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(KMR.strings.pref_shiori_generate_key),
-                        onClick = {
-                            val newKey = RootKey.generate()
-                            scope.launch { syncPreferences.shioriRootKey.set(newKey.canonicalString()) }
-                            generatedKey = newKey.canonicalString()
-                        },
-                    )
-                } else {
-                    Preference.PreferenceItem.TextPreference(
-                        title = stringResource(KMR.strings.pref_shiori_rekey),
-                        subtitle = stringResource(KMR.strings.pref_shiori_rekey_summ),
-                        onClick = { confirmOpen = true },
-                    )
-                }
-            },
             Preference.PreferenceItem.TextPreference(
-                title = stringResource(KMR.strings.pref_shiori_account_management),
-                subtitle = stringResource(KMR.strings.pref_shiori_account_management_summ),
-                onClick = { navigator.push(ShioriAccountScreen()) },
+                title = stringResource(KMR.strings.pref_shiori_account),
+                subtitle = if (host.isBlank() || rootKey.isBlank()) {
+                    stringResource(KMR.strings.pref_shiori_setup_incomplete)
+                } else {
+                    host
+                },
+                onClick = { navigator.push(ShioriSettingsScreen()) },
             ),
         )
     }

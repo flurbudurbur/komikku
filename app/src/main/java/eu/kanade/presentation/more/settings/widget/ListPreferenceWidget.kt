@@ -34,6 +34,9 @@ fun <T> ListPreferenceWidget(
     subtitle: String?,
     icon: ImageVector?,
     entries: Map<out T, String>,
+    // KMK -->
+    info: String? = null,
+    // KMK <--
     onValueChange: (T) -> Unit,
 ) {
     var isDialogShown by remember { mutableStateOf(false) }
@@ -42,6 +45,9 @@ fun <T> ListPreferenceWidget(
         title = title,
         subtitle = subtitle,
         icon = icon,
+        // KMK -->
+        info = info,
+        // KMK <--
         onPreferenceClick = { isDialogShown = true },
     )
 
