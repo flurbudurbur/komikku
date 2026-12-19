@@ -12,7 +12,7 @@ import java.util.UUID
 class SyncPreferences(
     private val preferenceStore: PreferenceStore,
     // KMK -->
-    secretCipher: SecretCipher,
+    private val secretCipher: SecretCipher,
     // KMK <--
 ) {
     val clientHost: Preference<String> = preferenceStore.getString("connection_sync_client_host", "https://sync.tachiyomi.org")
@@ -54,9 +54,18 @@ class SyncPreferences(
 
     // Base64-encoded protobuf `Backup` — the snapshot last successfully synced, used as
     // the `base` for ShioriMerge's three-way merge. Blank = no base yet.
-    fun shioriLastSyncedBase(accountIdHex: String) = preferenceStore.getString(
-        Preference.appStateKey("shiori_last_synced_base_$accountIdHex"),
-        "",
+    fun shioriLastSyncedBase(accountIdHex: String): Preference<String> = EncryptedSecretPreference(
+        legacy = preferenceStore.getString(
+            Preference.appStateKey("shiori_last_synced_base_$accountIdHex"),
+            "",
+        ),
+        // App state: the envelope is bound to this device's Keystore key, so it must
+        // never travel in backups or cross-device preference sync.
+        encrypted = preferenceStore.getString(
+            Preference.appStateKey("shiori_last_synced_base_${accountIdHex}_enc"),
+            "",
+        ),
+        cipher = secretCipher,
     )
     // KMK <--
 
