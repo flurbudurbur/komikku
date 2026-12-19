@@ -162,6 +162,7 @@
     <string name="pref_shiori_generate_key">Generate new key</string>
     <string name="pref_shiori_key_title">Your Shiori account key</string>
     <string name="pref_shiori_reveal_key_auth">Authenticate to view your account key</string>
+    <string name="pref_shiori_keystore_software_warning">This device has no hardware-backed keystore; the account key is wrapped with a software key.</string>
     <string name="pref_shiori_key_warning">This key is the account. Anyone with it has your data. If you lose it, nobody can recover it, not even the server.</string>
     <string name="pref_shiori_key_copied">Key copied to clipboard</string>
     <string name="pref_shiori_delete_account">Delete remote account</string>

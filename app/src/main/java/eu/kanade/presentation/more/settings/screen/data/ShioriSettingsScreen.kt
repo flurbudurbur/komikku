@@ -34,6 +34,8 @@ import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
 import eu.kanade.presentation.more.settings.widget.TrailingWidgetBuffer
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.relativeTimeSpanString
+import eu.kanade.tachiyomi.data.sync.shiori.AndroidKeystoreSecretCipher
+import eu.kanade.tachiyomi.data.sync.shiori.KeystoreBacking
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.authenticate
@@ -67,6 +69,9 @@ class ShioriSettingsScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val context = LocalContext.current
+        // KMK -->
+        val keystoreBacking = remember { AndroidKeystoreSecretCipher().keyBacking }
+        // KMK <--
 
         val shioriQrScanLauncher = rememberLauncherForActivityResult(ScanContract()) {
             val scanned = it.contents
@@ -94,6 +99,23 @@ class ShioriSettingsScreen : Screen() {
         }
 
         return listOfNotNull(
+            // KMK -->
+            if (keystoreBacking == KeystoreBacking.SOFTWARE) {
+                Preference.PreferenceItem.CustomPreference(
+                    title = stringResource(KMR.strings.pref_shiori_keystore_software_warning),
+                ) {
+                    Text(
+                        text = stringResource(KMR.strings.pref_shiori_keystore_software_warning),
+                        modifier = Modifier
+                            .padding(horizontal = PrefsHorizontalPadding, vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            } else {
+                null
+            },
+            // KMK <--
             Preference.PreferenceItem.CustomPreference(
                 title = stringResource(KMR.strings.pref_shiori_last_sync, relativeTimeSpanString(lastSync)),
             ) {
