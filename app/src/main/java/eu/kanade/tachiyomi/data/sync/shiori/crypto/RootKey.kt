@@ -121,6 +121,16 @@ class RootKey private constructor(
     /** The 31 canonical ASCII payload bytes — the exact HKDF input material. */
     fun ikm(): ByteArray = payload.copyOf()
 
+    // KMK -->
+    /**
+     * Zeroes the key payload. Best effort only: Strings made by [canonicalString],
+     * GC copies and derived Ed25519 key internals cannot be wiped here.
+     */
+    fun clear() {
+        payload.fill(0)
+    }
+    // KMK <--
+
     /** Bare 32-character canonical form, no separators — what gets stored/entered. */
     fun canonicalString(): String {
         val out = payload.copyOf(32)
@@ -130,23 +140,38 @@ class RootKey private constructor(
 
     /** Derives everything the client and server ever compute from the root key. */
     fun derive(): DerivedKeys {
+        // KMK -->
         val accountIdFull = hkdfExpand(INFO_ACCOUNT_ID, 32)
-        val accountId = accountIdFull.copyOf(16)
-
         val authSeed = hkdfExpand(INFO_AUTH_SEED, 32)
-        val signingKey = Ed25519PrivateKeyParameters(authSeed, 0)
-
         val dataKey = hkdfExpand(INFO_DATA_KEY, 32)
-
-        return DerivedKeys(accountId = accountId, signingKey = signingKey, dataKey = dataKey)
+        var keys: DerivedKeys? = null
+        try {
+            val accountId = accountIdFull.copyOf(16)
+            val signingKey = Ed25519PrivateKeyParameters(authSeed, 0)
+            val derived = DerivedKeys(accountId = accountId, signingKey = signingKey, dataKey = dataKey)
+            keys = derived
+            return derived
+        } finally {
+            accountIdFull.fill(0)
+            authSeed.fill(0)
+            if (keys == null) dataKey.fill(0)
+        }
+        // KMK <--
     }
 
     private fun hkdfExpand(info: ByteArray, length: Int): ByteArray {
-        val generator = HKDFBytesGenerator(SHA256Digest())
-        generator.init(HKDFParameters(ikm(), KDF_SALT, info))
-        val out = ByteArray(length)
-        generator.generateBytes(out, 0, length)
-        return out
+        // KMK -->
+        val ikm = ikm()
+        try {
+            val generator = HKDFBytesGenerator(SHA256Digest())
+            generator.init(HKDFParameters(ikm, KDF_SALT, info))
+            val out = ByteArray(length)
+            generator.generateBytes(out, 0, length)
+            return out
+        } finally {
+            ikm.fill(0)
+        }
+        // KMK <--
     }
 
     // Never print the key material itself, even in Debug (R9's spirit).
@@ -164,6 +189,13 @@ class DerivedKeys(
     val dataKey: ByteArray, // 32 bytes
 ) {
     val publicKey: Ed25519PublicKeyParameters by lazy { signingKey.generatePublicKey() }
+
+    // KMK -->
+    /** Zeroes [dataKey]. The Ed25519 private key's internals are not reachable through BouncyCastle. */
+    fun clear() {
+        dataKey.fill(0)
+    }
+    // KMK <--
 
     /** 32 lowercase hex chars — the wire form of `account_id` (shiori-rs docs/04-api.md conventions). */
     val accountIdHex: String by lazy { accountId.joinToString("") { "%02x".format(it) } }

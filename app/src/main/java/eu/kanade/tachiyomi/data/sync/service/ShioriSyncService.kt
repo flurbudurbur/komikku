@@ -136,7 +136,12 @@ class ShioriSyncService(
             xLogE("Shiori sync error:", e)
             notifier.showSyncError(e.message)
             null
+            // KMK -->
+        } finally {
+            derived.clear()
+            rootKey.clear()
         }
+        // KMK <--
     }
 
     /**
@@ -356,10 +361,20 @@ class ShioriSyncService(
      * pushing fresh after a detected rollback (docs/06-client.md).
      */
     fun resetSyncState() {
-        val derived = currentRootKey()?.derive() ?: return
-        val accountKey = derived.accountIdHex
-        syncPreferences.shioriLastSyncedVersion(accountKey).delete()
-        syncPreferences.shioriLastSyncedBase(accountKey).delete()
+        // KMK -->
+        val rootKey = currentRootKey() ?: return
+        val derived = rootKey.derive()
+        try {
+            // KMK <--
+            val accountKey = derived.accountIdHex
+            syncPreferences.shioriLastSyncedVersion(accountKey).delete()
+            syncPreferences.shioriLastSyncedBase(accountKey).delete()
+            // KMK -->
+        } finally {
+            derived.clear()
+            rootKey.clear()
+        }
+        // KMK <--
     }
 
     sealed class RekeyResult {
@@ -385,44 +400,61 @@ class ShioriSyncService(
         val oldRootKey = currentRootKey() ?: return RekeyResult.Failed("No existing key to rotate away from.")
         val backup = localLibrary.backup ?: return RekeyResult.Failed("Nothing to push under the new key.")
 
+        // KMK -->
         val newRootKey = RootKey.generate()
         val newDerived = newRootKey.derive()
-
-        val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-        val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
-        val nonce = ByteArray(24).also { random.nextBytes(it) }
-        val blob = try {
-            sealCompressed(newDerived, nonce, compressed)
-        } catch (e: ShioriBlob.BlobException) {
-            return RekeyResult.Failed(e.message ?: "Blob padding failed.")
-        }
-
-        when (val created = apiClient.createAccount(host, newDerived)) {
-            is ShioriApiClient.CreateAccountResult.Ok -> Unit
-            is ShioriApiClient.CreateAccountResult.Failed -> return RekeyResult.Failed(describe(created.error))
-        }
-
-        when (val pushed = apiClient.pushSync(host, newDerived, 0, blob)) {
-            is ShioriApiClient.PushResult.Ok ->
-                persistSyncState(newDerived.accountIdHex, pushed.version, compressed)
-            is ShioriApiClient.PushResult.Conflict -> {
-                return RekeyResult.Failed("New account already had data — this shouldn't happen, aborting re-key.")
+        var newKeyHandedOff = false
+        try {
+            // KMK <--
+            val plaintext = protoBuf.encodeToByteArray(Backup.serializer(), backup)
+            val compressed = ShioriBlob.compress(plaintext, ShioriBlob.CODEC_ZSTD)
+            val nonce = ByteArray(24).also { random.nextBytes(it) }
+            val blob = try {
+                sealCompressed(newDerived, nonce, compressed)
+            } catch (e: ShioriBlob.BlobException) {
+                return RekeyResult.Failed(e.message ?: "Blob padding failed.")
             }
-            is ShioriApiClient.PushResult.Failed -> return RekeyResult.Failed(describe(pushed.error))
-        }
 
-        // The new account is confirmed synced — safe to delete the old one now.
-        val oldDerived = oldRootKey.derive()
-        val oldAccountDeleted = when (apiClient.deleteAccount(host, oldDerived)) {
-            is ShioriApiClient.DeleteResult.Ok -> true
-            is ShioriApiClient.DeleteResult.Failed -> false
-        }
-        // Old account's rollback-detection state is now for a dead account; drop it
-        // rather than leave it around scoped to a key nothing will ever use again.
-        syncPreferences.shioriLastSyncedVersion(oldDerived.accountIdHex).delete()
-        syncPreferences.shioriLastSyncedBase(oldDerived.accountIdHex).delete()
+            when (val created = apiClient.createAccount(host, newDerived)) {
+                is ShioriApiClient.CreateAccountResult.Ok -> Unit
+                is ShioriApiClient.CreateAccountResult.Failed -> return RekeyResult.Failed(describe(created.error))
+            }
 
-        return RekeyResult.Ok(newRootKey, oldAccountDeleted)
+            when (val pushed = apiClient.pushSync(host, newDerived, 0, blob)) {
+                is ShioriApiClient.PushResult.Ok ->
+                    persistSyncState(newDerived.accountIdHex, pushed.version, compressed)
+                is ShioriApiClient.PushResult.Conflict -> {
+                    return RekeyResult.Failed("New account already had data — this shouldn't happen, aborting re-key.")
+                }
+                is ShioriApiClient.PushResult.Failed -> return RekeyResult.Failed(describe(pushed.error))
+            }
+
+            // The new account is confirmed synced — safe to delete the old one now.
+            val oldDerived = oldRootKey.derive()
+            // KMK -->
+            try {
+                // KMK <--
+                val oldAccountDeleted = when (apiClient.deleteAccount(host, oldDerived)) {
+                    is ShioriApiClient.DeleteResult.Ok -> true
+                    is ShioriApiClient.DeleteResult.Failed -> false
+                }
+                // Old account's rollback-detection state is now for a dead account; drop it
+                // rather than leave it around scoped to a key nothing will ever use again.
+                syncPreferences.shioriLastSyncedVersion(oldDerived.accountIdHex).delete()
+                syncPreferences.shioriLastSyncedBase(oldDerived.accountIdHex).delete()
+
+                // KMK -->
+                newKeyHandedOff = true
+                return RekeyResult.Ok(newRootKey, oldAccountDeleted)
+            } finally {
+                oldDerived.clear()
+            }
+        } finally {
+            newDerived.clear()
+            if (!newKeyHandedOff) newRootKey.clear()
+            oldRootKey.clear()
+        }
+        // KMK <--
     }
 
     /** For the settings-screen "Delete remote account" action — not part of [doSync]. */
@@ -430,16 +462,25 @@ class ShioriSyncService(
         val host = syncPreferences.shioriHost.get().trim()
         val rootKey = currentRootKey() ?: return false
         val derived = rootKey.derive()
-        return when (val result = apiClient.deleteAccount(host, derived)) {
-            is ShioriApiClient.DeleteResult.Ok -> {
-                resetSyncState()
-                true
+        // KMK -->
+        try {
+            // KMK <--
+            return when (val result = apiClient.deleteAccount(host, derived)) {
+                is ShioriApiClient.DeleteResult.Ok -> {
+                    resetSyncState()
+                    true
+                }
+                is ShioriApiClient.DeleteResult.Failed -> {
+                    notifier.showSyncError(describe(result.error))
+                    false
+                }
             }
-            is ShioriApiClient.DeleteResult.Failed -> {
-                notifier.showSyncError(describe(result.error))
-                false
-            }
+            // KMK -->
+        } finally {
+            derived.clear()
+            rootKey.clear()
         }
+        // KMK <--
     }
 
     // KMK -->
