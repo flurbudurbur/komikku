@@ -40,8 +40,13 @@ class ShioriApiClient(
     // job, since only the caller can re-sign.
     // KMK -->
     networkHelper: NetworkHelper,
-    private val client: OkHttpClient = defaultHttpClientBuilder(networkHelper).build(),
     private val pins: String = "",
+    // Explicit pins are a narrower trust decision than CT and survive a server
+    // certificate that is not logged (e.g. a private deployment).
+    private val client: OkHttpClient = defaultHttpClientBuilder(
+        networkHelper = networkHelper,
+        certificateTransparency = pins.isBlank(),
+    ).build(),
     // KMK <--
 ) {
     private val random = SecureRandom()
@@ -62,14 +67,23 @@ class ShioriApiClient(
         internal fun defaultHttpClientBuilder(
             networkHelper: NetworkHelper? = null,
             trustManager: X509TrustManager = ShioriTls.systemTrustManager(),
+            // KMK -->
+            certificateTransparency: Boolean = true,
+            // KMK <--
         ): OkHttpClient.Builder {
             val builder = networkHelper?.dohClientBuilder() ?: OkHttpClient.Builder()
-            return builder
+            builder
                 .retryOnConnectionFailure(false)
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
                 .sslSocketFactory(ShioriTls.sslSocketFactory(trustManager), trustManager)
+            // KMK -->
+            if (certificateTransparency) {
+                builder.addNetworkInterceptor(shioriCertificateTransparencyInterceptor(trustManager))
+            }
+            // KMK <--
+            return builder
         }
 
         /**
@@ -181,6 +195,7 @@ class ShioriApiClient(
         data class Network(val cause: Throwable) : ShioriError()
         // KMK -->
         data class Protocol(val message: String) : ShioriError()
+        data class CertificateTransparency(val host: String) : ShioriError()
         // KMK <--
     }
 
@@ -300,9 +315,16 @@ class ShioriApiClient(
                     CreateAccountResult.Failed(parseError(response))
                 }
             }
+            // KMK -->
         } catch (e: Exception) {
-            CreateAccountResult.Failed(ShioriError.Network(e))
+            val ctHost = e.certificateTransparencyHost()
+            if (ctHost != null) {
+                CreateAccountResult.Failed(ShioriError.CertificateTransparency(ctHost))
+            } else {
+                CreateAccountResult.Failed(ShioriError.Network(e))
+            }
         }
+        // KMK <--
     }
 
     /** `GET /v2/sync` — pull. Side effect on the server: confirms a provisional account. */
@@ -343,9 +365,16 @@ class ShioriApiClient(
                     else -> PullResult.Failed(parseError(response))
                 }
             }
+            // KMK -->
         } catch (e: Exception) {
-            PullResult.Failed(ShioriError.Network(e))
+            val ctHost = e.certificateTransparencyHost()
+            if (ctHost != null) {
+                PullResult.Failed(ShioriError.CertificateTransparency(ctHost))
+            } else {
+                PullResult.Failed(ShioriError.Network(e))
+            }
         }
+        // KMK <--
     }
 
     /** `PUT /v2/sync` — push with optimistic concurrency (`parentVersion`, `0` for a first push). */
@@ -416,9 +445,16 @@ class ShioriApiClient(
                     else -> PushResult.Failed(parseError(response))
                 }
             }
+            // KMK -->
         } catch (e: Exception) {
-            PushResult.Failed(ShioriError.Network(e))
+            val ctHost = e.certificateTransparencyHost()
+            if (ctHost != null) {
+                PushResult.Failed(ShioriError.CertificateTransparency(ctHost))
+            } else {
+                PushResult.Failed(ShioriError.Network(e))
+            }
         }
+        // KMK <--
     }
 
     /**
@@ -452,8 +488,15 @@ class ShioriApiClient(
                     else -> DeleteResult.Failed(parseError(response))
                 }
             }
+            // KMK -->
         } catch (e: Exception) {
-            DeleteResult.Failed(ShioriError.Network(e))
+            val ctHost = e.certificateTransparencyHost()
+            if (ctHost != null) {
+                DeleteResult.Failed(ShioriError.CertificateTransparency(ctHost))
+            } else {
+                DeleteResult.Failed(ShioriError.Network(e))
+            }
         }
+        // KMK <--
     }
 }

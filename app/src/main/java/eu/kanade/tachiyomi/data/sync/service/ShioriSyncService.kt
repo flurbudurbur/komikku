@@ -15,6 +15,8 @@ import exh.log.xLogE
 import exh.log.xLogW
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.kmk.KMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.security.SecureRandom
@@ -443,6 +445,8 @@ class ShioriSyncService(
     // KMK -->
     private fun describe(error: ShioriApiClient.ShioriError): String = when (error) {
         is ShioriApiClient.ShioriError.Network -> "Shiori network error: ${error.cause.message}"
+        is ShioriApiClient.ShioriError.CertificateTransparency ->
+            context.stringResource(KMR.strings.shiori_certificate_transparency_error, error.host)
         is ShioriApiClient.ShioriError.Protocol -> "Shiori sync failed: ${error.message}"
         is ShioriApiClient.ShioriError.Api -> if (error.httpCode == 404) {
             ShioriServerUpdatePrompt.requireUpdate()

@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.data.sync.shiori
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.PREF_DOH_CLOUDFLARE
 import eu.kanade.tachiyomi.network.dohForProvider
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -28,7 +29,9 @@ class ShioriApiClientDohTest {
         client.cookieJar shouldBe CookieJar.NO_COOKIES
         client.cache.shouldBeNull()
         client.interceptors shouldBe emptyList()
-        client.networkInterceptors shouldBe emptyList()
+        // KMK -->
+        client.networkInterceptors shouldHaveSize 1
+        // KMK <--
         client.retryOnConnectionFailure shouldBe false
     }
 

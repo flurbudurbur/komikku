@@ -142,7 +142,7 @@
     <string name="pref_shiori_host_summ">Enter the address of your self-hosted shiori-rs server</string>
     <string name="pref_shiori_invalid_host">Enter a valid https:// server URL</string>
     <string name="pref_shiori_pins">TLS SPKI pins</string>
-    <string name="pref_shiori_pins_summ">Optional. One or more base64 SHA-256 SPKI pins for the server certificate, one per line. Add the next pin before rotating certificates and remove the old one afterwards; clear this field to disable pinning.</string>
+    <string name="pref_shiori_pins_summ">Optional. One or more base64 SHA-256 SPKI pins for the server certificate, one per line. Configure at least two pins (the current certificate and a backup) before rotating a certificate, then remove the old one afterwards; clear this field to disable pinning.</string>
     <string name="pref_shiori_invalid_pins">Invalid pin. Enter sha256/&lt;base64&gt; SPKI hashes, one per line.</string>
     <string name="pref_shiori_pins_none">Not set (optional)</string>
     <string name="pref_shiori_pins_configured">Configured</string>
@@ -192,6 +192,7 @@
     <string name="pref_shiori_advanced_summ">Blob padding, TLS pins, key rotation and account actions</string>
     <string name="pref_option_info_description">Explain this option</string>
     <string name="shiori_server_update_required_title">Shiori server update required</string>
+    <string name="shiori_certificate_transparency_error">Shiori sync failed: the TLS certificate for %1$s is not certificate-transparency qualified. If you trust this server, set a TLS SPKI pin in Advanced settings.</string>
     <string name="shiori_server_update_required_message">This app requires the Shiori v2 protocol and has no legacy fallback. Update your Shiori server to continue syncing; sync stays disabled until it answers v2 requests.</string>
     <!-- Advanced section -->
     <string name="pref_clean_invalid_downloads">Clean invalid downloads</string>

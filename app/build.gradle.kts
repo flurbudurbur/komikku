@@ -256,6 +256,7 @@ dependencies {
     implementation(libs.bouncycastle) // Ed25519 / HKDF / ChaCha20-Poly1305 for Shiori sync
     // KMK -->
     implementation(libs.zstd.kmp.okio) // zstd for Shiori sync blobs
+    implementation(libs.certificatetransparency.android) // certificate transparency for Shiori sync tls
     // zstd-kmp's Android AAR loads libzstd-kmp.so via System.loadLibrary; host JVM tests need the JVM jars.
     configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
         exclude(group = "com.squareup.zstd", module = "zstd-kmp-okio")

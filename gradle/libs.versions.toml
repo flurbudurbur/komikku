@@ -29,6 +29,9 @@ androidx-webkit = "1.16.0"
 androidx-work = "2.11.2"
 archive = "1.1.6"
 bouncycastle = "1.85"
+# KMK -->
+certificateTransparency = "2.8.20"
+# KMK <--
 coil = "3.5.0"
 composeColorPicker = "1.2.0"
 composeGrid = "1.2.2"
@@ -126,6 +129,9 @@ androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "androidx-w
 androidx-work = { module = "androidx.work:work-runtime", version.ref = "androidx-work" }
 archive = { module = "me.zhanghai.android.libarchive:library", version.ref = "archive" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+# KMK -->
+certificatetransparency-android = { module = "com.appmattus.certificatetransparency:certificatetransparency-android", version.ref = "certificateTransparency" }
+# KMK <--
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-core = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 coil-gif = { module = "io.coil-kt.coil3:coil-gif", version.ref = "coil" }
