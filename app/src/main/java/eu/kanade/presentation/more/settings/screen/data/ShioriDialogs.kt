@@ -10,6 +10,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -19,9 +20,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
+import eu.kanade.tachiyomi.data.sync.shiori.ShioriClipboard
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.view.setSecureScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.kmk.KMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -34,11 +38,17 @@ import tachiyomi.presentation.core.i18n.stringResource
 @Composable
 internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val qrBitmap = remember(rootKey) {
         runCatching {
             BarcodeEncoder().encodeBitmap(rootKey, BarcodeFormat.QR_CODE, 480, 480).asImageBitmap()
         }.getOrNull()
     }
+    // KMK -->
+    DisposableEffect(rootKey) {
+        onDispose { ShioriClipboard.clearIfUnchanged(context, rootKey) }
+    }
+    // KMK <--
     AlertDialog(
         onDismissRequest = onDismissRequest,
         title = { Text(text = stringResource(KMR.strings.pref_shiori_key_title)) },
@@ -63,6 +73,12 @@ internal fun ShioriKeyDialog(rootKey: String, onDismissRequest: () -> Unit) {
                 onClick = {
                     context.copyToClipboard(rootKey, rootKey, sensitive = true)
                     context.toast(KMR.strings.pref_shiori_key_copied)
+                    // KMK -->
+                    scope.launch {
+                        delay(ShioriClipboard.CLEAR_DELAY_MS)
+                        ShioriClipboard.clearIfUnchanged(context, rootKey)
+                    }
+                    // KMK <--
                 },
             ) {
                 Text(text = stringResource(MR.strings.action_copy_to_clipboard))
