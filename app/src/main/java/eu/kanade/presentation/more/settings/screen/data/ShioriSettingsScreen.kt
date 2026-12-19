@@ -1,5 +1,6 @@
 package eu.kanade.presentation.more.settings.screen.data
 
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.google.zxing.client.android.Intents
@@ -34,6 +36,8 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.relativeTimeSpanString
 import eu.kanade.tachiyomi.data.sync.shiori.ShioriApiClient
 import eu.kanade.tachiyomi.data.sync.shiori.crypto.RootKey
+import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.authenticate
+import eu.kanade.tachiyomi.util.system.AuthenticatorUtil.isAuthenticationSupported
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.kmk.KMR
@@ -120,6 +124,9 @@ class ShioriSettingsScreen : Screen() {
                 title = stringResource(KMR.strings.pref_shiori_root_key),
             ) {
                 var showCurrentKeyDialog by remember { mutableStateOf(false) }
+                // KMK -->
+                val revealKeyTitle = stringResource(KMR.strings.pref_shiori_reveal_key_auth)
+                // KMK <--
                 if (showCurrentKeyDialog) {
                     ShioriKeyDialog(
                         rootKey = currentKey,
@@ -152,7 +159,15 @@ class ShioriSettingsScreen : Screen() {
                         Row {
                             if (currentKey.isNotBlank()) {
                                 IconButton(
-                                    onClick = { showCurrentKeyDialog = true },
+                                    // KMK -->
+                                    onClick = {
+                                        scope.launch {
+                                            if (context.authenticateForStoredKey(revealKeyTitle)) {
+                                                showCurrentKeyDialog = true
+                                            }
+                                        }
+                                    },
+                                    // KMK <--
                                     modifier = Modifier.padding(start = TrailingWidgetBuffer),
                                 ) {
                                     Icon(
@@ -194,3 +209,11 @@ class ShioriSettingsScreen : Screen() {
         )
     }
 }
+
+// KMK -->
+private suspend fun Context.authenticateForStoredKey(title: String): Boolean {
+    if (!isAuthenticationSupported()) return true
+    val activity = this as? FragmentActivity ?: return false
+    return activity.authenticate(title = title, subtitle = null)
+}
+// KMK <--
