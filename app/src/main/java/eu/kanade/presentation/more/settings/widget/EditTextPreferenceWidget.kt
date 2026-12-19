@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings.widget
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Error
@@ -11,6 +12,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +21,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import eu.kanade.tachiyomi.util.view.setSecureScreen
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -33,6 +42,7 @@ fun EditTextPreferenceWidget(
     value: String,
     // KMK -->
     info: String? = null,
+    masked: Boolean = false,
     // KMK <--
     widget: @Composable (() -> Unit)? = null,
     onConfirm: suspend (String) -> Boolean,
@@ -60,9 +70,30 @@ fun EditTextPreferenceWidget(
             onDismissRequest = onDismissRequest,
             title = { Text(text = title) },
             text = {
+                // KMK -->
+                if (masked) {
+                    SecureDialogWindow()
+                }
+                // KMK <--
                 OutlinedTextField(
                     value = textFieldValue,
                     onValueChange = { textFieldValue = it },
+                    // KMK -->
+                    visualTransformation = if (masked) {
+                        PasswordVisualTransformation()
+                    } else {
+                        VisualTransformation.None
+                    },
+                    keyboardOptions = if (masked) {
+                        KeyboardOptions(
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done,
+                        )
+                    } else {
+                        KeyboardOptions.Default
+                    },
+                    // KMK <--
                     trailingIcon = {
                         if (textFieldValue.text.isBlank()) {
                             Icon(imageVector = Icons.Filled.Error, contentDescription = null)
@@ -102,3 +133,14 @@ fun EditTextPreferenceWidget(
         )
     }
 }
+
+// KMK -->
+@Composable
+private fun SecureDialogWindow() {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    DisposableEffect(window) {
+        window?.setSecureScreen(true)
+        onDispose { window?.setSecureScreen(false) }
+    }
+}
+// KMK <--

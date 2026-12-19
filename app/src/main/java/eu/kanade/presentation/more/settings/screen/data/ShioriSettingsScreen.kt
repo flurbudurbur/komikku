@@ -137,7 +137,10 @@ class ShioriSettingsScreen : Screen() {
                     title = stringResource(KMR.strings.pref_shiori_root_key),
                     subtitle = stringResource(KMR.strings.pref_shiori_root_key_summ),
                     icon = null,
-                    value = currentKey,
+                    // KMK -->
+                    value = "",
+                    masked = true,
+                    // KMK <--
                     onConfirm = { newValue ->
                         if (newValue.isBlank()) {
                             syncPreferences.shioriRootKey.set("")
